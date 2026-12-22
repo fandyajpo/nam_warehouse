@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { format, subDays } from "date-fns";
-import { ArrowRight, FileBarChart, FilePlus2, Filter, RotateCcw } from "lucide-react";
+import { ArrowRight, FileBarChart, FilePlus2, Filter, MoveHorizontal, RotateCcw } from "lucide-react";
 import type { Actor } from "@/types/domain";
 import { FINAL_DECISIONS, RECORD_STATUSES } from "@/types/domain";
 import { FINAL_DECISION_META, RECORD_STATUS_META } from "@/features/qc/constants";
@@ -39,6 +39,11 @@ import {
 } from "./charts";
 
 const ALL = "__all__";
+
+const CARD_LABEL_CLASS = "text-[10px] font-bold uppercase tracking-[0.08em] text-ink-soft";
+
+const RECENT_TABLE_CONTAINER_CLASS =
+  "hidden lg:block [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-paper [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-line-strong";
 
 interface FilterState {
   dateFrom: string;
@@ -453,52 +458,107 @@ export function DashboardView({ actor }: { actor: Actor }) {
                 />
               </CardContent>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Receiving No.</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Supplier / Product</TableHead>
-                    {isAdmin ? <TableHead>QC By</TableHead> : null}
-                    <TableHead className="text-right">Total</TableHead>
-                    <TableHead className="text-right">Result</TableHead>
-                    <TableHead>Decision</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.recentRecords.map((record) => (
-                    <TableRow key={record.id}>
-                      <TableCell>
-                        <Link
-                          href={`/receiving/${record.id}`}
-                          className="font-mono text-[12px] font-semibold text-accent underline-offset-2 hover:underline"
-                        >
-                          {record.receivingNumber}
-                        </Link>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">{formatDate(record.receivingDate)}</TableCell>
-                      <TableCell>
-                        <span className="block font-medium text-ink">{record.supplier}</span>
-                        <span className="block text-xs text-muted">{record.product}</span>
-                      </TableCell>
-                      {isAdmin ? <TableCell className="whitespace-nowrap">{record.qcBy.name}</TableCell> : null}
-                      <TableCell className="tabular text-right">{formatNumber(record.totalReceived)}</TableCell>
-                      <TableCell className="tabular whitespace-nowrap text-right text-xs">
-                        <span className="text-pass">{record.passQuantity}</span> /{" "}
-                        <span className="text-rework">{record.reworkQuantity}</span> /{" "}
-                        <span className="text-reject">{record.rejectQuantity}</span>
-                      </TableCell>
-                      <TableCell>
-                        <DecisionBadge decision={record.finalDecision} />
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={record.status} />
-                      </TableCell>
+              <>
+                <CardContent className="lg:hidden">
+                  <ul className="grid gap-3 sm:grid-cols-2">
+                    {data.recentRecords.map((record) => (
+                      <li key={record.id} className="rounded-card border border-line bg-paper/40 p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <Link
+                            href={`/receiving/${record.id}`}
+                            className="font-mono text-[12px] font-semibold text-accent underline-offset-2 hover:underline"
+                          >
+                            {record.receivingNumber}
+                          </Link>
+                          <StatusBadge status={record.status} />
+                        </div>
+                        <p className="mt-2 text-sm font-medium text-ink">{record.supplier}</p>
+                        <p className="text-xs text-muted">{record.product}</p>
+                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 border-t border-line pt-3">
+                          <div>
+                            <dt className={CARD_LABEL_CLASS}>Date</dt>
+                            <dd className="mt-0.5 text-xs text-ink">{formatDate(record.receivingDate)}</dd>
+                          </div>
+                          {isAdmin ? (
+                            <div>
+                              <dt className={CARD_LABEL_CLASS}>QC By</dt>
+                              <dd className="mt-0.5 text-xs text-ink">{record.qcBy.name}</dd>
+                            </div>
+                          ) : null}
+                          <div>
+                            <dt className={CARD_LABEL_CLASS}>Total</dt>
+                            <dd className="tabular mt-0.5 text-xs font-medium text-ink">
+                              {formatNumber(record.totalReceived)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className={CARD_LABEL_CLASS}>Result</dt>
+                            <dd className="tabular mt-0.5 whitespace-nowrap text-xs">
+                              <span className="text-pass">{record.passQuantity}</span> /{" "}
+                              <span className="text-rework">{record.reworkQuantity}</span> /{" "}
+                              <span className="text-reject">{record.rejectQuantity}</span>
+                            </dd>
+                          </div>
+                        </dl>
+                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
+                          <span className={CARD_LABEL_CLASS}>Decision</span>
+                          <DecisionBadge decision={record.finalDecision} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+                <div className="hidden items-center gap-1.5 border-y border-line bg-paper/60 px-5 py-2 text-[11px] font-medium text-muted lg:flex xl:hidden">
+                  <MoveHorizontal className="size-3.5 shrink-0" aria-hidden />
+                  Scroll sideways to see all columns
+                </div>
+                <Table containerClassName={RECENT_TABLE_CONTAINER_CLASS}>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Receiving No.</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Supplier / Product</TableHead>
+                      {isAdmin ? <TableHead>QC By</TableHead> : null}
+                      <TableHead className="text-right">Total</TableHead>
+                      <TableHead className="text-right">Result</TableHead>
+                      <TableHead>Decision</TableHead>
+                      <TableHead>Status</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {data.recentRecords.map((record) => (
+                      <TableRow key={record.id}>
+                        <TableCell>
+                          <Link
+                            href={`/receiving/${record.id}`}
+                            className="font-mono text-[12px] font-semibold text-accent underline-offset-2 hover:underline"
+                          >
+                            {record.receivingNumber}
+                          </Link>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">{formatDate(record.receivingDate)}</TableCell>
+                        <TableCell>
+                          <span className="block font-medium text-ink">{record.supplier}</span>
+                          <span className="block text-xs text-muted">{record.product}</span>
+                        </TableCell>
+                        {isAdmin ? <TableCell className="whitespace-nowrap">{record.qcBy.name}</TableCell> : null}
+                        <TableCell className="tabular text-right">{formatNumber(record.totalReceived)}</TableCell>
+                        <TableCell className="tabular whitespace-nowrap text-right text-xs">
+                          <span className="text-pass">{record.passQuantity}</span> /{" "}
+                          <span className="text-rework">{record.reworkQuantity}</span> /{" "}
+                          <span className="text-reject">{record.rejectQuantity}</span>
+                        </TableCell>
+                        <TableCell>
+                          <DecisionBadge decision={record.finalDecision} />
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={record.status} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </>
             )}
           </Card>
         </>
