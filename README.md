@@ -222,4 +222,3 @@ No other infrastructure is needed: no Supabase/Firebase/Appwrite, no object stor
 - **Email without SMTP** is skipped rather than failing the operation; in development the secure link is logged to the server console. `@sendust/ts` sends over TLS only. For local testing, `npm run mail:dev` starts Mailpit with a local CA (`data/mailpit/certs/ca.pem`); set `SMTP_TLS_ROOT_CERT` to that file. Mailpit captures mail locally and does not deliver to external inboxes.
 - **Rate limits** live in memory on each server instance. With several instances, each one counts separately, so spend limits add up across instances. See the Rate limiting section above.
 - Session timestamps are rendered in UTC (`src/lib/format.ts`) to keep server and client markup consistent.
-# nam_warehouse
