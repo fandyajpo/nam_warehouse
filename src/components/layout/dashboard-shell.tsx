@@ -7,6 +7,7 @@ import { motion } from "motion/react";
 import {
   ChevronRight,
   ClipboardList,
+  Download,
   FileBarChart,
   FilePlus2,
   LayoutDashboard,
@@ -21,6 +22,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { useSignOut } from "@/features/auth/hooks/use-sign-out";
+import { usePwaInstall } from "@/hooks/use-pwa-install";
 import { cn } from "@/lib/utils";
 import { initials } from "@/lib/format";
 import { ROLE_META } from "@/features/qc/constants";
@@ -187,6 +189,16 @@ function UserMenu({ actor }: { actor: Actor }) {
   const router = useRouter();
   const signOut = useSignOut();
   const signingOut = signOut.isPending;
+  const pwaInstall = usePwaInstall();
+
+  async function handleInstall() {
+    try {
+      const accepted = await pwaInstall.install();
+      if (accepted) toast.success("QCMS was installed.");
+    } catch {
+      toast.error("Could not open the install prompt. Use your browser menu instead.");
+    }
+  }
 
   async function handleSignOut() {
     try {
@@ -241,6 +253,17 @@ function UserMenu({ actor }: { actor: Actor }) {
               <ShieldCheck />
               System settings
             </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {pwaInstall.canInstall ? (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault();
+              void handleInstall();
+            }}
+          >
+            <Download />
+            Install app
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuSeparator />

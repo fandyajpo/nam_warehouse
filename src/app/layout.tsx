@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/shared/providers";
+import { PwaRegister } from "@/components/shared/pwa-register";
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -17,6 +18,23 @@ export const metadata: Metadata = {
   },
   description:
     "Internal receiving and QC inspection management: records, assignments, dashboards, and reports.",
+  applicationName: "QCMS",
+  appleWebApp: {
+    capable: true,
+    title: "QCMS",
+    statusBarStyle: "default",
+  },
+  icons: {
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  formatDetection: {
+    telephone: false,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1c1917",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -26,7 +44,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${poppins.variable} h-full antialiased`}
     >
       <body className="min-h-full">
-        <Providers>{children}</Providers>
+        <Providers>
+          <PwaRegister />
+          {children}
+        </Providers>
       </body>
     </html>
   );
