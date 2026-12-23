@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, MailCheck, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { authClient } from "@/lib/auth/client";
+import { useSendVerificationEmail } from "@/features/auth/hooks/use-send-verification-email";
+import { useVerifyEmail } from "@/features/auth/hooks/use-verify-email";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,28 +15,25 @@ import { AuthCardHeader } from "./auth-cards";
 type VerifyState = "verifying" | "success" | "error" | "idle";
 
 export function VerifyEmailView({ token }: { token: string | null }) {
-  const [state, setState] = useState<VerifyState>(token ? "verifying" : "idle");
+  const verifyEmail = useVerifyEmail();
+  const sendVerificationEmail = useSendVerificationEmail();
+  const verifyStarted = useRef(false);
   const [email, setEmail] = useState("");
-  const [sending, setSending] = useState(false);
+  const { mutate: verify } = verifyEmail;
 
   useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    async function verify() {
-      try {
-        const { error } = await authClient.verifyEmail({
-          query: { token: token ?? "", callbackURL: "/login?verified=1" },
-        });
-        if (!cancelled) setState(error ? "error" : "success");
-      } catch {
-        if (!cancelled) setState("error");
-      }
-    }
-    void verify();
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
+    if (!token || verifyStarted.current) return;
+    verifyStarted.current = true;
+    verify(token);
+  }, [token, verify]);
+
+  const state: VerifyState = !token
+    ? "idle"
+    : verifyEmail.isSuccess
+      ? "success"
+      : verifyEmail.isError
+        ? "error"
+        : "verifying";
 
   async function resend() {
     const trimmed = email.trim().toLowerCase();
@@ -43,14 +41,11 @@ export function VerifyEmailView({ token }: { token: string | null }) {
       toast.error("Enter your email address.");
       return;
     }
-    setSending(true);
     try {
-      await authClient.sendVerificationEmail({ email: trimmed, callbackURL: "/login?verified=1" });
+      await sendVerificationEmail.mutateAsync({ email: trimmed, callbackURL: "/login?verified=1" });
       toast.success("If the account needs verification, a new email is on its way.");
     } catch {
       toast.error("Could not send the email. Try again.");
-    } finally {
-      setSending(false);
     }
   }
 
@@ -111,10 +106,10 @@ export function VerifyEmailView({ token }: { token: string | null }) {
         size="lg"
         className="mt-4 w-full"
         onClick={() => void resend()}
-        disabled={sending}
+        disabled={sendVerificationEmail.isPending}
       >
         <MailCheck />
-        {sending ? "Sending…" : "Send verification email"}
+        {sendVerificationEmail.isPending ? "Sending…" : "Send verification email"}
       </Button>
       <p className="mt-5 text-center text-xs text-muted">
         <Link href="/login" className="font-semibold text-accent underline-offset-2 hover:underline">

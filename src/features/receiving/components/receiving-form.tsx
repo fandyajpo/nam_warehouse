@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import {
   ArrowLeft,
@@ -22,12 +21,12 @@ import type { InspectionParameter } from "@/features/qc/constants";
 import { getAllowedDecisions, quantityTotal } from "@/features/qc/rules";
 import { receivingRecordInputSchema } from "@/schemas/qc";
 import type { ReceivingRecordDetail } from "@/features/qc/server/qc-service";
-import type { ActiveEmployee } from "@/features/users/server/user-service";
+import { useCreateReceivingRecord } from "@/features/receiving/hooks/use-create-receiving-record";
+import { useSubmitRecord } from "@/features/receiving/hooks/use-submit-record";
+import { useUpdateReceivingRecord } from "@/features/receiving/hooks/use-update-receiving-record";
+import { useActiveEmployees } from "@/features/users/hooks/use-active-employees";
 import {
   ApiClientError,
-  apiGet,
-  apiPatch,
-  apiPost,
   getApiErrorMessage,
   getValidationIssues,
 } from "@/lib/api/client";
@@ -162,6 +161,9 @@ export function ReceivingForm({
 }) {
   const router = useRouter();
   const isAdmin = actor.role === "ADMIN" || actor.role === "SUPER_ADMIN";
+  const createRecord = useCreateReceivingRecord();
+  const updateRecord = useUpdateReceivingRecord();
+  const submitRecord = useSubmitRecord();
   const [issues, setIssues] = useState<Issue[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState<"draft" | "submit" | null>(null);
@@ -180,12 +182,7 @@ export function ReceivingForm({
     formState: { errors },
   } = useForm<FormValues>({ defaultValues, mode: "onBlur" });
 
-  const employeesQuery = useQuery({
-    queryKey: ["employees", "active"],
-    queryFn: () => apiGet<ActiveEmployee[]>("/api/employees"),
-    enabled: isAdmin,
-    staleTime: 60_000,
-  });
+  const employeesQuery = useActiveEmployees(isAdmin);
 
   const employeeOptions = useMemo(() => {
     const list = employeesQuery.data ?? [];
@@ -293,16 +290,16 @@ export function ReceivingForm({
     try {
       let saved: ReceivingRecordDetail;
       if (mode === "create") {
-        saved = await apiPost<ReceivingRecordDetail>("/api/receiving", parsed.data);
+        saved = await createRecord.mutateAsync(parsed.data);
       } else if (record) {
-        saved = await apiPatch<ReceivingRecordDetail>(`/api/receiving/${record.id}`, parsed.data);
+        saved = await updateRecord.mutateAsync({ id: record.id, data: parsed.data });
       } else {
         throw new Error("Missing record for edit.");
       }
 
       if (intent === "submit") {
         try {
-          await apiPost<ReceivingRecordDetail>(`/api/receiving/${saved.id}/submit`);
+          await submitRecord.mutateAsync(saved.id);
           toast.success(`QC record ${saved.receivingNumber} submitted.`);
           router.push(`/receiving/${saved.id}`);
           router.refresh();

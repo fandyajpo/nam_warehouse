@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { ArrowRight, MailCheck } from "lucide-react";
 import { toast } from "sonner";
-import { authClient } from "@/lib/auth/client";
+import { useSendVerificationEmail } from "@/features/auth/hooks/use-send-verification-email";
+import { useSignIn } from "@/features/auth/hooks/use-sign-in";
 import { loginSchema } from "@/schemas/auth";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,9 +23,10 @@ interface LoginValues {
 
 export function LoginForm({ verified = false }: { verified?: boolean }) {
   const router = useRouter();
+  const signIn = useSignIn();
+  const resendEmail = useSendVerificationEmail();
   const [formError, setFormError] = useState<string | null>(null);
   const [needsVerification, setNeedsVerification] = useState(false);
-  const [resending, setResending] = useState(false);
   const {
     register,
     handleSubmit,
@@ -49,7 +51,7 @@ export function LoginForm({ verified = false }: { verified?: boolean }) {
       return;
     }
 
-    const { error } = await authClient.signIn.email({
+    const { error } = await signIn.mutateAsync({
       email: parsed.data.email,
       password: parsed.data.password,
       rememberMe: parsed.data.rememberMe ?? true,
@@ -81,14 +83,11 @@ export function LoginForm({ verified = false }: { verified?: boolean }) {
       setFormError("Enter your email address first, then resend the verification email.");
       return;
     }
-    setResending(true);
     try {
-      await authClient.sendVerificationEmail({ email, callbackURL: "/dashboard" });
+      await resendEmail.mutateAsync({ email, callbackURL: "/dashboard" });
       toast.success("If the account needs verification, a new email is on its way.");
     } catch {
       toast.error("Could not request a verification email. Try again.");
-    } finally {
-      setResending(false);
     }
   }
 
@@ -115,10 +114,10 @@ export function LoginForm({ verified = false }: { verified?: boolean }) {
               <button
                 type="button"
                 onClick={() => void resendVerification()}
-                disabled={resending}
+                disabled={resendEmail.isPending}
                 className="mt-1 font-semibold underline underline-offset-2 disabled:opacity-60"
               >
-                {resending ? "Sending…" : "Resend verification email"}
+                {resendEmail.isPending ? "Sending…" : "Resend verification email"}
               </button>
             ) : null}
           </div>

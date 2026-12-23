@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { format, subDays } from "date-fns";
 import {
   Download,
@@ -14,11 +13,17 @@ import {
 } from "lucide-react";
 import { FINAL_DECISIONS, RECORD_STATUSES } from "@/types/domain";
 import { FINAL_DECISION_META, RECORD_STATUS_META } from "@/features/qc/constants";
-import type { ReportResult } from "@/features/reports/server/report-service";
 import type { ReportType } from "@/schemas/qc";
-import { apiGet, buildQuery, getApiErrorMessage, type QueryValue } from "@/lib/api/client";
+import {
+  reportExportHref,
+  reportFilterParams,
+  reportPrintHref,
+  type ReportFilters,
+} from "@/features/reports/api/reports-api";
+import { useReport } from "@/features/reports/hooks/use-report";
+import { getApiErrorMessage, type QueryValue } from "@/lib/api/client";
 import { formatDateTime, formatNumber, todayDateString } from "@/lib/format";
-import { useFilterOptions } from "@/hooks/use-filter-options";
+import { useFilterOptions } from "@/features/qc/hooks/use-filter-options";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -48,17 +53,6 @@ const REPORT_TABS: Array<{ value: ReportType; label: string; hint: string }> = [
   { value: "daily", label: "Daily QC", hint: "Date-based totals and pass rate for each receiving date." },
 ];
 
-interface ReportFilters {
-  dateFrom: string;
-  dateTo: string;
-  qcBy: string;
-  supplier: string;
-  product: string;
-  collection: string;
-  status: string;
-  finalDecision: string;
-}
-
 const EMPTY_FILTERS: ReportFilters = {
   dateFrom: "",
   dateTo: "",
@@ -69,28 +63,6 @@ const EMPTY_FILTERS: ReportFilters = {
   status: "",
   finalDecision: "",
 };
-
-function filterParams(filter: ReportFilters): Record<string, QueryValue> {
-  return {
-    dateFrom: filter.dateFrom || undefined,
-    dateTo: filter.dateTo || undefined,
-    qcBy: filter.qcBy || undefined,
-    supplier: filter.supplier || undefined,
-    product: filter.product || undefined,
-    collection: filter.collection || undefined,
-    status: filter.status || undefined,
-    finalDecision: filter.finalDecision || undefined,
-  };
-}
-
-function exportHref(type: ReportType, filter: ReportFilters, format: "xlsx" | "pdf"): string {
-  const params: Record<string, QueryValue> = { ...filterParams(filter), type, format };
-  return `/api/reports/export${buildQuery(params)}`;
-}
-
-function printHref(type: ReportType, filter: ReportFilters): string {
-  return `/reports/print${buildQuery({ ...filterParams(filter), type })}`;
-}
 
 function formatCell(value: string | number, key: string): string {
   if (typeof value === "number") {
@@ -109,15 +81,11 @@ export function ReportsView() {
   const options = optionsQuery.data;
 
   const queryParams = useMemo<Record<string, QueryValue>>(
-    () => ({ type, ...filterParams(filter) }),
+    () => ({ type, ...reportFilterParams(filter) }),
     [type, filter],
   );
 
-  const reportQuery = useQuery({
-    queryKey: ["reports", queryParams],
-    queryFn: () => apiGet<ReportResult>("/api/reports", queryParams),
-    placeholderData: keepPreviousData,
-  });
+  const reportQuery = useReport(queryParams);
   const report = reportQuery.data;
 
   function update<K extends keyof ReportFilters>(key: K, value: ReportFilters[K]) {
@@ -149,19 +117,19 @@ export function ReportsView() {
         actions={
           <>
             <Button asChild variant="outline">
-              <a href={exportHref(type, filter, "xlsx")}>
+              <a href={reportExportHref(type, filter, "xlsx")}>
                 <FileSpreadsheet />
                 Excel
               </a>
             </Button>
             <Button asChild variant="outline">
-              <a href={exportHref(type, filter, "pdf")}>
+              <a href={reportExportHref(type, filter, "pdf")}>
                 <FileText />
                 PDF
               </a>
             </Button>
             <Button asChild>
-              <a href={printHref(type, filter)} target="_blank" rel="noreferrer">
+              <a href={reportPrintHref(type, filter)} target="_blank" rel="noreferrer">
                 <Printer />
                 Printable report
               </a>
@@ -412,13 +380,13 @@ export function ReportsView() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Button asChild variant="outline" size="sm">
-                    <a href={exportHref(type, filter, "xlsx")}>
+                    <a href={reportExportHref(type, filter, "xlsx")}>
                       <Download />
                       Excel
                     </a>
                   </Button>
                   <Button asChild variant="outline" size="sm">
-                    <a href={exportHref(type, filter, "pdf")}>
+                    <a href={reportExportHref(type, filter, "pdf")}>
                       <Download />
                       PDF
                     </a>

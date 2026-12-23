@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
@@ -24,17 +23,13 @@ import {
 import type { Actor } from "@/types/domain";
 import { FINAL_DECISIONS, RECORD_STATUSES } from "@/types/domain";
 import { FINAL_DECISION_META, RECORD_STATUS_META } from "@/features/qc/constants";
-import type { PagedRecords, ReceivingRecordListItem } from "@/features/qc/server/qc-service";
+import type { ReceivingRecordListItem } from "@/features/qc/server/qc-service";
 import type { RecordSortField } from "@/schemas/qc";
-import {
-  apiGet,
-  buildQuery,
-  getApiErrorMessage,
-  type QueryValue,
-} from "@/lib/api/client";
+import { useReceivingRecords } from "@/features/receiving/hooks/use-receiving-records";
+import { buildQuery, getApiErrorMessage, type QueryValue } from "@/lib/api/client";
 import { formatDate, formatNumber } from "@/lib/format";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { useFilterOptions } from "@/hooks/use-filter-options";
+import { useFilterOptions } from "@/features/qc/hooks/use-filter-options";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { DecisionBadge, StatusBadge } from "@/components/shared/status-badges";
@@ -209,11 +204,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
     [page, pageSize, debouncedSearch, filters, sortBy, sortOrder],
   );
 
-  const recordsQuery = useQuery({
-    queryKey: ["receiving", queryParams],
-    queryFn: () => apiGet<PagedRecords>("/api/receiving", queryParams),
-    placeholderData: keepPreviousData,
-  });
+  const recordsQuery = useReceivingRecords(queryParams);
 
   const data = recordsQuery.data;
 

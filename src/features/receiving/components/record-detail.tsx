@@ -22,12 +22,9 @@ import type { InspectionParameter } from "@/features/qc/constants";
 import { getDecisionQuantityError, quantityTotal } from "@/features/qc/rules";
 import type { ReceivingRecordDetail } from "@/features/qc/server/qc-service";
 import type { AuditLogEntry } from "@/features/audit/server/audit-service";
-import {
-  apiPost,
-  getApiErrorMessage,
-  getValidationIssues,
-  type QcIssue,
-} from "@/lib/api/client";
+import { useReopenRecord } from "@/features/receiving/hooks/use-reopen-record";
+import { useSubmitRecord } from "@/features/receiving/hooks/use-submit-record";
+import { getApiErrorMessage, getValidationIssues, type QcIssue } from "@/lib/api/client";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
@@ -108,14 +105,16 @@ export function RecordDetail({
   parameters: InspectionParameter[];
 }) {
   const router = useRouter();
+  const submitRecord = useSubmitRecord();
+  const reopenRecord = useReopenRecord();
+  const submitting = submitRecord.isPending;
+  const reopening = reopenRecord.isPending;
   const [submitOpen, setSubmitOpen] = useState(false);
   const [submitIssues, setSubmitIssues] = useState<QcIssue[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [reopenReason, setReopenReason] = useState("");
   const [reopenError, setReopenError] = useState<string | null>(null);
-  const [reopening, setReopening] = useState(false);
 
   const checkByKey = new Map(record.checks.map((check) => [check.parameterKey, check]));
   const quantitySum = quantityTotal(record.summary);
@@ -126,19 +125,16 @@ export function RecordDetail({
   const isAdmin = actor.role === "ADMIN" || actor.role === "SUPER_ADMIN";
 
   async function confirmSubmit() {
-    setSubmitting(true);
     setSubmitIssues([]);
     setSubmitError(null);
     try {
-      await apiPost<ReceivingRecordDetail>(`/api/receiving/${record.id}/submit`);
+      await submitRecord.mutateAsync(record.id);
       toast.success(`QC record ${record.receivingNumber} submitted.`);
       setSubmitOpen(false);
       router.refresh();
     } catch (error) {
       setSubmitIssues(getValidationIssues(error));
       setSubmitError(getApiErrorMessage(error));
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -148,18 +144,15 @@ export function RecordDetail({
       setReopenError("Give a short reason for reopening (at least 5 characters).");
       return;
     }
-    setReopening(true);
     setReopenError(null);
     try {
-      await apiPost<ReceivingRecordDetail>(`/api/receiving/${record.id}/reopen`, { reason });
+      await reopenRecord.mutateAsync({ id: record.id, reason });
       toast.success(`QC record ${record.receivingNumber} reopened for correction.`);
       setReopenOpen(false);
       setReopenReason("");
       router.refresh();
     } catch (error) {
       setReopenError(getApiErrorMessage(error));
-    } finally {
-      setReopening(false);
     }
   }
 

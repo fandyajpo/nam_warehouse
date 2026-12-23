@@ -2,16 +2,15 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { format, subDays } from "date-fns";
 import { ArrowRight, FileBarChart, FilePlus2, Filter, MoveHorizontal, RotateCcw } from "lucide-react";
 import type { Actor } from "@/types/domain";
 import { FINAL_DECISIONS, RECORD_STATUSES } from "@/types/domain";
 import { FINAL_DECISION_META, RECORD_STATUS_META } from "@/features/qc/constants";
-import type { DashboardData } from "@/features/dashboard/server/dashboard-service";
-import { apiGet, getApiErrorMessage, type QueryValue } from "@/lib/api/client";
+import { useDashboard } from "@/features/dashboard/hooks/use-dashboard";
+import { getApiErrorMessage, type QueryValue } from "@/lib/api/client";
 import { formatDate, formatNumber, todayDateString } from "@/lib/format";
-import { useFilterOptions } from "@/hooks/use-filter-options";
+import { useFilterOptions } from "@/features/qc/hooks/use-filter-options";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { DecisionBadge, StatusBadge } from "@/components/shared/status-badges";
@@ -154,11 +153,7 @@ export function DashboardView({ actor }: { actor: Actor }) {
   const options = optionsQuery.data;
 
   const queryParams = useMemo(() => toQuery(filter), [filter]);
-  const dashboardQuery = useQuery({
-    queryKey: ["dashboard", queryParams],
-    queryFn: () => apiGet<DashboardData>("/api/dashboard", queryParams),
-    placeholderData: keepPreviousData,
-  });
+  const dashboardQuery = useDashboard(queryParams);
 
   const data = dashboardQuery.data;
   const kpis = data?.kpis;

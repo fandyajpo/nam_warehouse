@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
-import { authClient } from "@/lib/auth/client";
+import { useSignOut } from "@/features/auth/hooks/use-sign-out";
 import { cn } from "@/lib/utils";
 import { initials } from "@/lib/format";
 import { ROLE_META } from "@/features/qc/constants";
@@ -185,17 +185,16 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
 
 function UserMenu({ actor }: { actor: Actor }) {
   const router = useRouter();
-  const [signingOut, setSigningOut] = useState(false);
+  const signOut = useSignOut();
+  const signingOut = signOut.isPending;
 
   async function handleSignOut() {
-    setSigningOut(true);
     try {
-      await authClient.signOut();
+      await signOut.mutateAsync();
       router.replace("/login");
       router.refresh();
     } catch {
       toast.error("Could not sign out. Try again.");
-      setSigningOut(false);
     }
   }
 

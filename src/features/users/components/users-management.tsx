@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
@@ -25,16 +24,15 @@ import { toast } from "sonner";
 import type { Actor, Role } from "@/types/domain";
 import { ROLES } from "@/types/domain";
 import { ROLE_META } from "@/features/qc/constants";
-import type { PagedUsers, PublicUser } from "@/features/users/server/user-service";
+import type { PublicUser } from "@/features/users/server/user-service";
 import { createUserSchema } from "@/schemas/user";
 import {
-  ApiClientError,
-  apiGet,
-  apiPatch,
-  apiPost,
-  getApiErrorMessage,
-  type QueryValue,
-} from "@/lib/api/client";
+  useInviteUser,
+} from "@/features/users/hooks/use-invite-user";
+import { useResetUserPassword } from "@/features/users/hooks/use-reset-user-password";
+import { useUpdateUser } from "@/features/users/hooks/use-update-user";
+import { useUsers } from "@/features/users/hooks/use-users";
+import { ApiClientError, getApiErrorMessage, type QueryValue } from "@/lib/api/client";
 import { formatDateTime } from "@/lib/format";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
@@ -117,7 +115,12 @@ function emailToast(prefix: string, status: string): void {
 }
 
 export function UsersManagement({ actor }: { actor: Actor }) {
-  const queryClient = useQueryClient();
+  const inviteUserMutation = useInviteUser();
+  const updateUserMutation = useUpdateUser();
+  const resetUserMutation = useResetUserPassword();
+  const invitePending = inviteUserMutation.isPending;
+  const editPending = updateUserMutation.isPending;
+  const resetPending = resetUserMutation.isPending;
   const [searchInput, setSearchInput] = useState("");
   const debouncedSearch = useDebouncedValue(searchInput.trim(), 350);
   const [roleFilter, setRoleFilter] = useState("");
@@ -130,16 +133,13 @@ export function UsersManagement({ actor }: { actor: Actor }) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteForm, setInviteForm] = useState<InviteForm>({ name: "", email: "", role: "EMPLOYEE" });
   const [inviteError, setInviteError] = useState<string | null>(null);
-  const [invitePending, setInvitePending] = useState(false);
 
   const [editTarget, setEditTarget] = useState<PublicUser | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({ name: "", role: "EMPLOYEE", isActive: true });
   const [editError, setEditError] = useState<string | null>(null);
-  const [editPending, setEditPending] = useState(false);
 
   const [resetTarget, setResetTarget] = useState<PublicUser | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
-  const [resetPending, setResetPending] = useState(false);
 
   const queryParams = useMemo<Record<string, QueryValue>>(
     () => ({
@@ -154,11 +154,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
     [page, pageSize, debouncedSearch, roleFilter, statusFilter, sortBy, sortOrder],
   );
 
-  const usersQuery = useQuery({
-    queryKey: ["users", queryParams],
-    queryFn: () => apiGet<PagedUsers>("/api/users", queryParams),
-    placeholderData: keepPreviousData,
-  });
+  const usersQuery = useUsers(queryParams);
   const data = usersQuery.data;
 
   const openEdit = useCallback((target: PublicUser) => {
@@ -254,12 +250,6 @@ export function UsersManagement({ actor }: { actor: Actor }) {
     rowCount: data?.total ?? 0,
   });
 
-  function refreshUserViews() {
-    void queryClient.invalidateQueries({ queryKey: ["users"] });
-    void queryClient.invalidateQueries({ queryKey: ["employees", "active"] });
-    void queryClient.invalidateQueries({ queryKey: ["receiving", "filter-options"] });
-  }
-
   function toggleSort(columnId: string) {
     const field = SORTABLE[columnId];
     if (!field) return;
@@ -289,16 +279,12 @@ export function UsersManagement({ actor }: { actor: Actor }) {
       setInviteError(parsed.error.issues[0]?.message ?? "Check the form values.");
       return;
     }
-    setInvitePending(true);
     try {
-      const result = await apiPost<{ user: PublicUser; inviteEmailStatus: string }>("/api/users", parsed.data);
+      const result = await inviteUserMutation.mutateAsync(parsed.data);
       emailToast("Account", result.inviteEmailStatus);
       setInviteOpen(false);
-      refreshUserViews();
     } catch (error) {
       setInviteError(getApiErrorMessage(error));
-    } finally {
-      setInvitePending(false);
     }
   }
 
@@ -309,40 +295,35 @@ export function UsersManagement({ actor }: { actor: Actor }) {
       setEditError("Enter the full name (at least 2 characters).");
       return;
     }
-    setEditPending(true);
     try {
-      await apiPatch<PublicUser>(`/api/users/${editTarget.id}`, {
-        name: editForm.name.trim(),
-        role: editForm.role,
-        isActive: editForm.isActive,
+      await updateUserMutation.mutateAsync({
+        id: editTarget.id,
+        data: {
+          name: editForm.name.trim(),
+          role: editForm.role,
+          isActive: editForm.isActive,
+        },
       });
       toast.success("User account updated.");
       setEditTarget(null);
-      refreshUserViews();
     } catch (error) {
       if (error instanceof ApiClientError) {
         setEditError(error.message);
       } else {
         setEditError(getApiErrorMessage(error));
       }
-    } finally {
-      setEditPending(false);
     }
   }
 
   async function confirmReset() {
     if (!resetTarget) return;
-    setResetPending(true);
     setResetError(null);
     try {
-      const result = await apiPost<{ emailStatus: string }>(`/api/users/${resetTarget.id}/reset-password`);
+      const result = await resetUserMutation.mutateAsync(resetTarget.id);
       emailToast(resetTarget.mustSetPassword ? "Invitation" : "Password reset", result.emailStatus);
       setResetTarget(null);
-      refreshUserViews();
     } catch (error) {
       setResetError(getApiErrorMessage(error));
-    } finally {
-      setResetPending(false);
     }
   }
 

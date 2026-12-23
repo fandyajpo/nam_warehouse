@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { ArrowLeft, MailCheck } from "lucide-react";
-import { authClient } from "@/lib/auth/client";
+import { useRequestPasswordReset } from "@/features/auth/hooks/use-request-password-reset";
 import { forgotPasswordSchema } from "@/schemas/auth";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ interface ForgotValues {
 }
 
 export function ForgotPasswordForm() {
+  const requestReset = useRequestPasswordReset();
   const [sent, setSent] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const {
@@ -34,7 +35,7 @@ export function ForgotPasswordForm() {
       return;
     }
     try {
-      const { error } = await authClient.requestPasswordReset({
+      const { error } = await requestReset.mutateAsync({
         email: parsed.data.email,
         redirectTo: "/login",
       });

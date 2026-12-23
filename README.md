@@ -70,7 +70,7 @@ Open <http://localhost:3000>. Unauthenticated visitors are redirected to `/login
 | `npm run test:watch` | Vitest in watch mode. |
 | `npm run db:generate` | Generate a Drizzle migration after a schema change. |
 | `npm run db:migrate` | Apply pending migrations to the configured database. |
-| `npm run db:seed` | Create the first Super Admin (idempotent per email). |
+| `npm run db:seed` | Create the first Super Admin. If the Super Admin email already exists and `SUPER_ADMIN_PASSWORD` is set (10+ chars), reset its password and sign out its sessions. |
 
 ## Roles and permissions
 

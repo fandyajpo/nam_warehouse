@@ -6,12 +6,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 config({ path: [".env.local", ".env"], override: false });
 
+const MIN_PASSWORD_LENGTH = 10;
+
 async function main(): Promise<void> {
   const { createDatabase } = await import("../src/lib/db/client");
   const { runMigrations } = await import("../src/lib/db/migrate");
   const { getDatabaseAuthToken, getDatabaseUrl } = await import("../src/lib/env");
-  const { user, account } = await import("../src/lib/db/schema");
-  const { eq } = await import("drizzle-orm");
+  const { user, account, session } = await import("../src/lib/db/schema");
+  const { eq, and } = await import("drizzle-orm");
   const { hashPassword } = await import("better-auth/crypto");
 
   const url = getDatabaseUrl();
@@ -25,27 +27,79 @@ async function main(): Promise<void> {
     throw new Error("SUPER_ADMIN_EMAIL is required to seed the first Super Admin.");
   }
 
+  const envPassword = process.env.SUPER_ADMIN_PASSWORD;
+  if (envPassword && envPassword.length > 0 && envPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(
+      `SUPER_ADMIN_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters (got ${envPassword.length}).`,
+    );
+  }
+
   const { db, close } = createDatabase(url, getDatabaseAuthToken());
   try {
     await runMigrations(db);
 
     const [existing] = await db.select().from(user).where(eq(user.email, email)).limit(1);
+    const now = new Date();
+
     if (existing) {
-      console.log(`Seed skipped: an account already exists for ${email} (role: ${existing.role}).`);
+      if (existing.role !== "SUPER_ADMIN") {
+        console.log(
+          `Seed skipped: ${email} already exists with role ${existing.role}. Use another email or the user admin page.`,
+        );
+        return;
+      }
+      if (!envPassword) {
+        console.log(
+          `Seed skipped: ${email} already exists. Set SUPER_ADMIN_PASSWORD (>= ${MIN_PASSWORD_LENGTH} chars) to reset its password.`,
+        );
+        return;
+      }
+
+      const passwordHash = await hashPassword(envPassword);
+      await db.transaction(async (tx) => {
+        await tx
+          .update(user)
+          .set({ isActive: true, emailVerified: true, mustSetPassword: false, updatedAt: now })
+          .where(eq(user.id, existing.id));
+
+        const [credential] = await tx
+          .select()
+          .from(account)
+          .where(and(eq(account.userId, existing.id), eq(account.providerId, "credential")))
+          .limit(1);
+
+        if (credential) {
+          await tx
+            .update(account)
+            .set({ password: passwordHash, updatedAt: now })
+            .where(eq(account.id, credential.id));
+        } else {
+          await tx.insert(account).values({
+            id: randomUUID(),
+            accountId: existing.id,
+            providerId: "credential",
+            userId: existing.id,
+            password: passwordHash,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+
+        await tx.delete(session).where(eq(session.userId, existing.id));
+      });
+
+      console.log(`Super Admin password reset for ${email}. Existing sessions were signed out.`);
       return;
     }
 
-    const envPassword = process.env.SUPER_ADMIN_PASSWORD;
-    const password =
-      envPassword && envPassword.length >= 10 ? envPassword : randomBytes(18).toString("base64url");
-    if (!envPassword || envPassword.length < 10) {
-      console.log("SUPER_ADMIN_PASSWORD was not set (or is shorter than 10 characters). A random password was generated:");
+    const password = envPassword ?? randomBytes(18).toString("base64url");
+    if (!envPassword) {
+      console.log("SUPER_ADMIN_PASSWORD was not set. A random password was generated:");
       console.log(`  Email:    ${email}`);
       console.log(`  Password: ${password}`);
       console.log("Store this password now. It is shown once and only a hash is stored.");
     }
 
-    const now = new Date();
     const userId = randomUUID();
     const passwordHash = await hashPassword(password);
 

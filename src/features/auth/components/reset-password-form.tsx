@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { CheckCircle2, KeyRound } from "lucide-react";
-import { authClient } from "@/lib/auth/client";
+import { useResetPassword } from "@/features/auth/hooks/use-reset-password";
 import { resetPasswordSchema } from "@/schemas/auth";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ interface ResetValues {
 }
 
 export function ResetPasswordForm({ token }: { token: string }) {
+  const updatePassword = useResetPassword();
   const [done, setDone] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const {
@@ -41,7 +42,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     }
 
     try {
-      const { error } = await authClient.resetPassword({
+      const { error } = await updatePassword.mutateAsync({
         newPassword: parsed.data.password,
         token,
       });
