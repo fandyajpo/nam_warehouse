@@ -47,7 +47,9 @@ export function PwaRegister() {
 
     async function register() {
       try {
-        registration = await navigator.serviceWorker.register("/sw.js");
+        registration = await navigator.serviceWorker.register("/sw.js", {
+          updateViaCache: "none",
+        });
         const current = registration;
 
         promptUpdate(current.waiting);

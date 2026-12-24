@@ -109,14 +109,17 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
+  // API calls and auth routes are private. Never handle or cache them.
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
+
   if (request.mode === "navigate") {
     // Never cache page responses. They can contain private QC data.
     event.respondWith(networkFirstNavigation(request));
     return;
   }
 
-  // Only static, content-hashed assets are cached. API calls, auth routes,
-  // and everything else pass straight to the network.
+  // Only static, content-hashed assets are cached. Everything else passes
+  // straight to the network.
   if (isCacheableAsset(url)) {
     event.respondWith(cacheFirst(request));
   }
