@@ -8,7 +8,7 @@ export interface PermissionUser {
 
 export interface RecordAccess {
   createdBy: string;
-  qcBy: string;
+  qcBy: string | null;
   status: RecordStatus;
 }
 
@@ -67,24 +67,33 @@ export function canViewRecord(user: PermissionUser, record: Pick<RecordAccess, "
 }
 
 /**
- * Draft and reopened records can be edited by their creator / assigned QC
- * operator and by administrators. Submitted records are read-only until an
- * administrator reopens them.
+ * Records can be edited in any status by their creator / assigned QC operator
+ * and by administrators. All QC data stays editable after submission.
  */
 export function canEditRecord(user: PermissionUser, record: RecordAccess): boolean {
   if (!isAccountUsable(user)) return false;
   if (!canViewRecord(user, record)) return false;
-  if (record.status === "SUBMITTED") return false;
   return isAdminRole(user.role) || isRecordOwner(user.id, record);
 }
 
 export function canSubmitRecord(user: PermissionUser, record: RecordAccess): boolean {
+  if (record.status === "SUBMITTED") return false;
   return canEditRecord(user, record);
 }
 
 export function canReopenRecord(user: PermissionUser, record: Pick<RecordAccess, "status">): boolean {
   if (!isAccountUsable(user)) return false;
   return canReopenRecords(user.role) && record.status === "SUBMITTED";
+}
+
+/** Only administrators can delete QC records. */
+export function canDeleteRecords(role: Role): boolean {
+  return isAdminRole(role);
+}
+
+/** Only administrators can roll a record back to an earlier version. */
+export function canRollbackRecords(role: Role): boolean {
+  return isAdminRole(role);
 }
 
 export interface UserUpdateDecision {

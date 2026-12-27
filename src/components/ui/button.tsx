@@ -4,17 +4,17 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[4px] border text-sm font-semibold tracking-tight transition-[background-color,color,border-color,transform,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:pointer-events-none disabled:opacity-50 active:translate-y-px [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[8px] border text-sm font-semibold tracking-tight transition-[background-color,color,border-color,transform,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:pointer-events-none disabled:opacity-50 active:scale-[0.97] [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "border-ink bg-ink text-paper hover:bg-ink-soft",
-        outline: "border-line-strong bg-white text-ink hover:bg-paper-2",
-        secondary: "border-transparent bg-paper-2 text-ink hover:bg-line",
-        ghost: "border-transparent bg-transparent text-ink-soft hover:bg-paper-2 hover:text-ink",
-        destructive: "border-reject bg-reject text-white hover:bg-[#991b1b]",
-        accent: "border-accent bg-accent text-white hover:bg-accent-strong",
-        link: "border-transparent bg-transparent px-0 text-accent underline-offset-4 hover:underline",
+        default: "border-accent bg-accent text-white shadow-hard-sm hover:border-accent-strong hover:bg-accent-strong hover:shadow-hard",
+        outline: "border-accent/30 bg-white text-ink shadow-hard-sm hover:border-accent/60 hover:bg-accent-soft/60",
+        secondary: "border-transparent bg-accent-soft text-accent-strong hover:bg-accent-soft/70",
+        ghost: "border-transparent bg-transparent text-ink-soft hover:bg-accent-soft/50 hover:text-accent-strong",
+        destructive: "border-reject bg-reject text-white shadow-hard-sm hover:bg-[#6b0d0d]",
+        accent: "border-accent bg-accent text-white shadow-hard-sm hover:bg-accent-strong",
+        link: "border-transparent bg-transparent px-0 text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent",
       },
       size: {
         default: "h-9 px-3.5",

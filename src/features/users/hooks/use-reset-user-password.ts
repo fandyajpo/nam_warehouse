@@ -14,6 +14,7 @@ export function useResetUserPassword() {
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
       void queryClient.invalidateQueries({ queryKey: userKeys.activeEmployees });
       void queryClient.invalidateQueries({ queryKey: qcKeys.filterOptions });
+      void queryClient.invalidateQueries({ queryKey: userKeys.emailDeliveries });
     },
   });
 }

@@ -4,6 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Database, DbExecutor } from "@/lib/db/client";
 import {
+  auditLogs,
   qcChecks,
   qcQuantitySummary,
   receivingRecords,
@@ -13,19 +14,23 @@ import {
 import { AppError, badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import {
   canAssignQc,
+  canDeleteRecords,
   canEditRecord,
   canReopenRecord,
+  canRollbackRecords,
   canSubmitRecord,
   canViewRecord,
   isAdminRole,
 } from "@/lib/permissions";
 import { sendQcReopenedNotifications, sendQcSubmittedNotifications } from "@/lib/email";
 import {
+  deleteRecordsSchema,
   receivingRecordInputSchema,
   reopenRecordSchema,
   recordListQuerySchema,
+  rollbackRecordSchema,
 } from "@/schemas/qc";
-import type { AnalyticsFilter, RecordListQuery } from "@/schemas/qc";
+import type { AnalyticsFilter, ReceivingRecordParsed, RecordListQuery } from "@/schemas/qc";
 import { PARAMETER_KEYS } from "@/types/domain";
 import type {
   Actor,
@@ -35,6 +40,7 @@ import type {
   RecordStatus,
 } from "@/types/domain";
 import { listAuditLogsForEntity, writeAuditLog } from "@/features/audit/server/audit-service";
+
 import type { AuditLogEntry } from "@/features/audit/server/audit-service";
 import { validateForSubmit } from "@/features/qc/rules";
 import { recordFilterConditions, scopeConditions } from "./filters";
@@ -64,7 +70,7 @@ export interface ReceivingRecordListItem {
   rejectQuantity: number;
   status: RecordStatus;
   finalDecision: FinalDecision | null;
-  qcBy: { id: string; name: string };
+  qcBy: { id: string; name: string } | null;
   createdBy: { id: string; name: string };
   createdAt: string;
   updatedAt: string;
@@ -118,8 +124,8 @@ interface RawRecordRow {
   submittedAt: Date | null;
   createdById: string;
   createdByName: string;
-  qcById: string;
-  qcByName: string;
+  qcById: string | null;
+  qcByName: string | null;
   passQuantity: number;
   reworkQuantity: number;
   rejectQuantity: number;
@@ -163,7 +169,7 @@ function toListItem(row: RawRecordRow): ReceivingRecordListItem {
     rejectQuantity: row.rejectQuantity,
     status: row.status,
     finalDecision: row.finalDecision,
-    qcBy: { id: row.qcById, name: row.qcByName },
+    qcBy: row.qcById && row.qcByName ? { id: row.qcById, name: row.qcByName } : null,
     createdBy: { id: row.createdById, name: row.createdByName },
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -188,7 +194,7 @@ interface RecordSnapshot {
   collection: string | null;
   totalReceived: number;
   receivedBy: string;
-  qcBy: string;
+  qcBy: string | null;
   finalDecision: FinalDecision | null;
   notes: string | null;
   summary: QuantitySummaryDto;
@@ -199,16 +205,44 @@ function snapshotsEqual(a: RecordSnapshot, b: RecordSnapshot): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+function snapshotFromInput(input: ReceivingRecordParsed, qcById: string | null): RecordSnapshot {
+  return {
+    receivingDate: input.receivingDate,
+    supplier: input.supplier,
+    product: input.product,
+    collection: input.collection ?? null,
+    totalReceived: input.totalReceived,
+    receivedBy: input.receivedBy,
+    qcBy: qcById,
+    finalDecision: input.finalDecision ?? null,
+    notes: input.notes ?? null,
+    summary: {
+      passQuantity: input.summary.passQuantity,
+      reworkQuantity: input.summary.reworkQuantity,
+      rejectQuantity: input.summary.rejectQuantity,
+    },
+    checks: orderChecks(
+      input.checks.map((check) => ({
+        parameterKey: check.parameterKey,
+        result: check.result,
+        notes: check.notes ?? null,
+      })),
+    ),
+  };
+}
+
+function recordRowsQuery(executor: DbExecutor) {
+  return executor
+    .select(recordSelection)
+    .from(receivingRecords)
+    .innerJoin(qcQuantitySummary, eq(qcQuantitySummary.receivingId, receivingRecords.id))
+    .leftJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
+    .innerJoin(creatorUser, eq(creatorUser.id, receivingRecords.createdBy));
+}
+
 export function createQcService({ db }: { db: Database }) {
   async function loadRow(executor: DbExecutor, id: string): Promise<RawRecordRow | undefined> {
-    const [row] = await executor
-      .select(recordSelection)
-      .from(receivingRecords)
-      .innerJoin(qcQuantitySummary, eq(qcQuantitySummary.receivingId, receivingRecords.id))
-      .innerJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
-      .innerJoin(creatorUser, eq(creatorUser.id, receivingRecords.createdBy))
-      .where(eq(receivingRecords.id, id))
-      .limit(1);
+    const [row] = await recordRowsQuery(executor).where(eq(receivingRecords.id, id)).limit(1);
     return row;
   }
 
@@ -252,21 +286,21 @@ export function createQcService({ db }: { db: Database }) {
 
   async function resolveQcAssignee(
     actor: Actor,
-    requestedQcBy: string | undefined,
-    currentQcBy?: string,
-  ): Promise<string> {
+    requestedQcBy: string | null | undefined,
+    currentQcBy?: string | null,
+  ): Promise<string | null> {
     if (!canAssignQc(actor.role)) {
-      if (requestedQcBy && requestedQcBy !== actor.id) {
+      if (typeof requestedQcBy === "string" && requestedQcBy !== actor.id) {
         throw forbidden("Employees cannot assign another employee as QC.");
       }
       return currentQcBy ?? actor.id;
     }
 
-    const candidate = requestedQcBy ?? currentQcBy;
-    if (!candidate) {
-      throw badRequest("Select an active employee as QC.", "QC_ASSIGNEE_REQUIRED", {
-        field: "qcBy",
-      });
+    // Administrators can leave QC by empty. undefined keeps the current value,
+    // null clears it.
+    const candidate = requestedQcBy === null ? null : (requestedQcBy ?? currentQcBy ?? null);
+    if (candidate === null) {
+      return null;
     }
     if (currentQcBy !== undefined && candidate === currentQcBy) {
       return candidate;
@@ -387,111 +421,28 @@ export function createQcService({ db }: { db: Database }) {
     const access = { createdBy: existing.createdById, qcBy: existing.qcById, status: existing.status };
     if (!canViewRecord(actor, access)) throw notFound("QC record not found.");
     if (!canEditRecord(actor, access)) {
-      if (existing.status === "SUBMITTED") {
-        throw conflict(
-          "Submitted records are read-only. An administrator must reopen the record before editing.",
-          "RECORD_LOCKED",
-        );
-      }
       throw forbidden("You cannot edit this QC record.");
     }
 
     const qcById = await resolveQcAssignee(actor, input.qcBy, existing.qcById);
     const now = new Date();
 
-    const oldSnapshot: RecordSnapshot = {
-      receivingDate: existing.receivingDate,
-      supplier: existing.supplier,
-      product: existing.product,
-      collection: existing.collection,
-      totalReceived: existing.totalReceived,
-      receivedBy: existing.receivedBy,
-      qcBy: existing.qcById,
-      finalDecision: existing.finalDecision,
-      notes: existing.notes,
-      summary: {
-        passQuantity: existing.passQuantity,
-        reworkQuantity: existing.reworkQuantity,
-        rejectQuantity: existing.rejectQuantity,
-      },
-      checks: await loadChecks(db, recordId),
-    };
-
-    const nextSnapshot: RecordSnapshot = {
-      receivingDate: input.receivingDate,
-      supplier: input.supplier,
-      product: input.product,
-      collection: input.collection ?? null,
-      totalReceived: input.totalReceived,
-      receivedBy: input.receivedBy,
-      qcBy: qcById,
-      finalDecision: input.finalDecision ?? null,
-      notes: input.notes ?? null,
-      summary: {
-        passQuantity: input.summary.passQuantity,
-        reworkQuantity: input.summary.reworkQuantity,
-        rejectQuantity: input.summary.rejectQuantity,
-      },
-      checks: orderChecks(
-        input.checks.map((check) => ({
-          parameterKey: check.parameterKey,
-          result: check.result,
-          notes: check.notes ?? null,
-        })),
-      ),
-    };
+    const oldSnapshot = await snapshotFromRow(db, existing);
+    const nextSnapshot = snapshotFromInput(input, qcById);
 
     if (snapshotsEqual(oldSnapshot, nextSnapshot)) {
       return detailFromRow(db, existing, actor);
     }
 
     await db.transaction(async (tx) => {
-      // Re-check status inside the transaction so a concurrent submit cannot be overwritten.
-      const updated = await tx
-        .update(receivingRecords)
-        .set({
-          receivingDate: nextSnapshot.receivingDate,
-          supplier: nextSnapshot.supplier,
-          product: nextSnapshot.product,
-          collection: nextSnapshot.collection,
-          totalReceived: nextSnapshot.totalReceived,
-          receivedBy: nextSnapshot.receivedBy,
-          qcBy: nextSnapshot.qcBy,
-          finalDecision: nextSnapshot.finalDecision,
-          notes: nextSnapshot.notes,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(receivingRecords.id, recordId),
-            eq(receivingRecords.status, existing.status),
-          ),
-        )
-        .returning({ id: receivingRecords.id });
-      if (updated.length === 0) {
-        throw conflict("The record changed while you were editing. Reload it and try again.", "RECORD_CHANGED");
-      }
-
-      await tx
-        .update(qcQuantitySummary)
-        .set({ ...nextSnapshot.summary, updatedAt: now })
-        .where(eq(qcQuantitySummary.receivingId, recordId));
-
-      await tx.delete(qcChecks).where(eq(qcChecks.receivingId, recordId));
-      if (nextSnapshot.checks.length > 0) {
-        await tx.insert(qcChecks).values(
-          nextSnapshot.checks.map((check) => ({
-            id: randomUUID(),
-            receivingId: recordId,
-            parameterKey: check.parameterKey,
-            result: check.result,
-            notes: check.notes,
-            createdAt: now,
-            updatedAt: now,
-          })),
-        );
-      }
-
+      await applySnapshot(
+        tx,
+        recordId,
+        existing.status,
+        nextSnapshot,
+        now,
+        "The record changed while you were editing. Reload it and try again.",
+      );
       await writeAuditLog(tx, {
         actorId: actor.id,
         action: "qc.updated",
@@ -507,8 +458,8 @@ export function createQcService({ db }: { db: Database }) {
     return detailFromRow(db, row, actor);
   }
 
-  async function notifyRecipients(ids: string[], actorId: string) {
-    const uniqueIds = [...new Set(ids)].filter((id) => id !== actorId);
+  async function notifyRecipients(ids: Array<string | null | undefined>, actorId: string) {
+    const uniqueIds = [...new Set(ids)].filter((id): id is string => Boolean(id) && id !== actorId);
     if (uniqueIds.length === 0) return [];
     return db
       .select({ id: user.id, name: user.name, email: user.email })
@@ -666,6 +617,233 @@ export function createQcService({ db }: { db: Database }) {
     return detailFromRow(db, row, actor);
   }
 
+  async function snapshotFromRow(executor: DbExecutor, row: RawRecordRow): Promise<RecordSnapshot> {
+    return {
+      receivingDate: row.receivingDate,
+      supplier: row.supplier,
+      product: row.product,
+      collection: row.collection,
+      totalReceived: row.totalReceived,
+      receivedBy: row.receivedBy,
+      qcBy: row.qcById,
+      finalDecision: row.finalDecision,
+      notes: row.notes,
+      summary: {
+        passQuantity: row.passQuantity,
+        reworkQuantity: row.reworkQuantity,
+        rejectQuantity: row.rejectQuantity,
+      },
+      checks: await loadChecks(executor, row.id),
+    };
+  }
+
+  /** Save a full record snapshot. The status guard stops a concurrent submit from being overwritten. */
+  async function applySnapshot(
+    tx: DbExecutor,
+    recordId: string,
+    expectedStatus: RecordStatus,
+    next: RecordSnapshot,
+    now: Date,
+    conflictMessage: string,
+  ): Promise<void> {
+    const updated = await tx
+      .update(receivingRecords)
+      .set({
+        receivingDate: next.receivingDate,
+        supplier: next.supplier,
+        product: next.product,
+        collection: next.collection,
+        totalReceived: next.totalReceived,
+        receivedBy: next.receivedBy,
+        qcBy: next.qcBy,
+        finalDecision: next.finalDecision,
+        notes: next.notes,
+        updatedAt: now,
+      })
+      .where(and(eq(receivingRecords.id, recordId), eq(receivingRecords.status, expectedStatus)))
+      .returning({ id: receivingRecords.id });
+    if (updated.length === 0) {
+      throw conflict(conflictMessage, "RECORD_CHANGED");
+    }
+    await tx
+      .update(qcQuantitySummary)
+      .set({ ...next.summary, updatedAt: now })
+      .where(eq(qcQuantitySummary.receivingId, recordId));
+    await tx.delete(qcChecks).where(eq(qcChecks.receivingId, recordId));
+    if (next.checks.length > 0) {
+      await tx.insert(qcChecks).values(
+        next.checks.map((check) => ({
+          id: randomUUID(),
+          receivingId: recordId,
+          parameterKey: check.parameterKey,
+          result: check.result,
+          notes: check.notes,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
+    }
+  }
+
+  /** Administrators delete records. Every deletion is written to the audit trail. */
+  async function deleteRecords(
+    actor: Actor,
+    rawInput: unknown,
+  ): Promise<{ deleted: number }> {
+    assertActiveActor(actor);
+    if (!canDeleteRecords(actor.role)) {
+      throw forbidden("Only an administrator can delete QC records.");
+    }
+    const { ids } = deleteRecordsSchema.parse(rawInput);
+    const uniqueIds = [...new Set(ids)];
+
+    const rows = await recordRowsQuery(db).where(inArray(receivingRecords.id, uniqueIds));
+    if (rows.length === 0) {
+      throw notFound("No matching QC records were found.");
+    }
+
+    let deleted = 0;
+    await db.transaction(async (tx) => {
+      for (const row of rows) {
+        const snapshot = await snapshotFromRow(tx, row);
+        await writeAuditLog(tx, {
+          actorId: actor.id,
+          action: "qc.deleted",
+          entityType: "qc_record",
+          entityId: row.id,
+          oldValue: {
+            ...snapshot,
+            receivingNumber: row.receivingNumber,
+            status: row.status,
+          },
+          newValue: { deleted: true, receivingNumber: row.receivingNumber },
+        });
+      }
+      const result = await tx
+        .delete(receivingRecords)
+        .where(inArray(receivingRecords.id, rows.map((row) => row.id)));
+      deleted = result.rowsAffected ?? rows.length;
+    });
+    return { deleted };
+  }
+
+  /** Restore a record to the snapshot saved before an earlier change. */
+  async function rollbackRecord(
+    actor: Actor,
+    recordId: string,
+    rawInput: unknown,
+  ): Promise<ReceivingRecordDetail> {
+    assertActiveActor(actor);
+    if (!canRollbackRecords(actor.role)) {
+      throw forbidden("Only an administrator can roll back a QC record.");
+    }
+    const { auditId } = rollbackRecordSchema.parse(rawInput);
+
+    const existing = await loadRow(db, recordId);
+    if (!existing) throw notFound("QC record not found.");
+
+    const [entry] = await db
+      .select({ oldValue: auditLogs.oldValue })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.id, auditId),
+          eq(auditLogs.entityType, "qc_record"),
+          eq(auditLogs.entityId, recordId),
+        ),
+      )
+      .limit(1);
+    if (!entry) throw notFound("History entry not found.");
+
+    let parsedSnapshot: unknown;
+    try {
+      parsedSnapshot = entry.oldValue ? (JSON.parse(entry.oldValue) as unknown) : null;
+    } catch {
+      parsedSnapshot = null;
+    }
+    if (!parsedSnapshot || typeof parsedSnapshot !== "object" || Array.isArray(parsedSnapshot)) {
+      throw badRequest("This history entry has no earlier version to restore.", "ROLLBACK_UNAVAILABLE");
+    }
+    const raw = parsedSnapshot as Record<string, unknown>;
+    const rawSummary =
+      raw.summary && typeof raw.summary === "object" && !Array.isArray(raw.summary)
+        ? (raw.summary as Record<string, unknown>)
+        : null;
+    if (!rawSummary || !Array.isArray(raw.checks)) {
+      throw badRequest("This history entry has no earlier version to restore.", "ROLLBACK_UNAVAILABLE");
+    }
+    const parsedInput = receivingRecordInputSchema.safeParse({
+      receivingDate: raw.receivingDate,
+      supplier: raw.supplier,
+      product: raw.product,
+      collection: typeof raw.collection === "string" && raw.collection.length > 0 ? raw.collection : undefined,
+      totalReceived: raw.totalReceived,
+      receivedBy: raw.receivedBy,
+      qcBy: typeof raw.qcBy === "string" && raw.qcBy.length > 0 ? raw.qcBy : null,
+      notes: typeof raw.notes === "string" && raw.notes.length > 0 ? raw.notes : undefined,
+      summary: {
+        passQuantity: rawSummary.passQuantity,
+        reworkQuantity: rawSummary.reworkQuantity,
+        rejectQuantity: rawSummary.rejectQuantity,
+      },
+      checks: raw.checks.map((item) => {
+        const check = (item ?? {}) as Record<string, unknown>;
+        return {
+          parameterKey: check.parameterKey,
+          result: check.result,
+          notes: typeof check.notes === "string" && check.notes.length > 0 ? check.notes : undefined,
+        };
+      }),
+      finalDecision: typeof raw.finalDecision === "string" ? raw.finalDecision : null,
+    });
+    if (!parsedInput.success) {
+      throw badRequest("This history entry has no earlier version to restore.", "ROLLBACK_UNAVAILABLE");
+    }
+    const input = parsedInput.data;
+
+    // Keep the snapshot's QC assignee as it was, as long as the user still exists.
+    let qcById: string | null = input.qcBy ?? null;
+    if (qcById) {
+      const [assignee] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(eq(user.id, qcById))
+        .limit(1);
+      if (!assignee) qcById = null;
+    }
+
+    const oldSnapshot = await snapshotFromRow(db, existing);
+    const nextSnapshot = snapshotFromInput(input, qcById);
+
+    if (snapshotsEqual(oldSnapshot, nextSnapshot)) {
+      throw conflict("The record already matches this version.", "ROLLBACK_NO_CHANGE");
+    }
+
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      await applySnapshot(
+        tx,
+        recordId,
+        existing.status,
+        nextSnapshot,
+        now,
+        "The record changed while you were rolling it back. Reload it and try again.",
+      );
+      await writeAuditLog(tx, {
+        actorId: actor.id,
+        action: "qc.rolled_back",
+        entityType: "qc_record",
+        entityId: recordId,
+        oldValue: oldSnapshot,
+        newValue: { ...nextSnapshot, restoredFromAuditId: auditId },
+      });
+    });
+
+    const row = await loadRow(db, recordId);
+    if (!row) throw notFound("QC record not found.");
+    return detailFromRow(db, row, actor);
+  }
+
   async function getRecord(actor: Actor, recordId: string): Promise<ReceivingRecordDetail> {
     assertActiveActor(actor);
     const row = await loadRow(db, recordId);
@@ -716,12 +894,7 @@ export function createQcService({ db }: { db: Database }) {
     const [totalRow] = await db.select({ value: count() }).from(receivingRecords).where(where);
     const total = totalRow?.value ?? 0;
 
-    const rows = await db
-      .select(recordSelection)
-      .from(receivingRecords)
-      .innerJoin(qcQuantitySummary, eq(qcQuantitySummary.receivingId, receivingRecords.id))
-      .innerJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
-      .innerJoin(creatorUser, eq(creatorUser.id, receivingRecords.createdBy))
+    const rows = await recordRowsQuery(db)
       .where(where)
       .orderBy(orderBy, desc(receivingRecords.createdAt))
       .limit(query.pageSize)
@@ -756,12 +929,14 @@ export function createQcService({ db }: { db: Database }) {
       .from(receivingRecords)
       .where(scopeWhere)
       .orderBy(asc(receivingRecords.collection));
-    const employeeRows = await db
-      .selectDistinct({ id: qcUser.id, name: qcUser.name })
-      .from(receivingRecords)
-      .innerJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
-      .where(scopeWhere)
-      .orderBy(asc(qcUser.name));
+    const employeeRows = (
+      await db
+        .selectDistinct({ id: qcUser.id, name: qcUser.name })
+        .from(receivingRecords)
+        .innerJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
+        .where(scopeWhere)
+        .orderBy(asc(qcUser.name))
+    ).filter((row): row is { id: string; name: string } => Boolean(row.id && row.name));
 
     return {
       suppliers: supplierRows.map((row) => row.supplier),
@@ -792,6 +967,8 @@ export function createQcService({ db }: { db: Database }) {
     updateRecord,
     submitRecord,
     reopenRecord,
+    deleteRecords,
+    rollbackRecord,
     getRecord,
     listRecords,
     getFilterOptions,

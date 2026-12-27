@@ -85,14 +85,23 @@ describe("record editing and submitting", () => {
     }
   });
 
-  it("treats submitted records as read-only for every role, including administrators", () => {
+  it("keeps submitted records editable for owners and administrators only", () => {
     const submitted = makeRecord({ status: "SUBMITTED" });
     for (const role of ROLES) {
-      expect(canEditRecord(makeUser(role, { id: "creator-1" }), submitted)).toBe(false);
-      expect(canEditRecord(makeUser(role, { id: "qc-1" }), submitted)).toBe(false);
-      expect(canEditRecord(makeUser(role, { id: "someone-else" }), submitted)).toBe(false);
+      const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
+      expect(canEditRecord(makeUser(role, { id: "creator-1" }), submitted)).toBe(true);
+      expect(canEditRecord(makeUser(role, { id: "qc-1" }), submitted)).toBe(true);
+      expect(canEditRecord(makeUser(role, { id: "someone-else" }), submitted)).toBe(isAdmin);
       expect(canSubmitRecord(makeUser(role, { id: "creator-1" }), submitted)).toBe(false);
     }
+  });
+
+  it("lets a record with no QC assignee be viewed and edited by its creator and admins", () => {
+    const unassigned = makeRecord({ qcBy: null });
+    expect(canViewRecord(makeUser("EMPLOYEE", { id: "creator-1" }), unassigned)).toBe(true);
+    expect(canEditRecord(makeUser("EMPLOYEE", { id: "creator-1" }), unassigned)).toBe(true);
+    expect(canViewRecord(makeUser("EMPLOYEE", { id: "other-employee" }), unassigned)).toBe(false);
+    expect(canViewRecord(makeUser("ADMIN", { id: "admin-1" }), unassigned)).toBe(true);
   });
 
   it("matches submit permission to edit permission for drafts and reopened records", () => {

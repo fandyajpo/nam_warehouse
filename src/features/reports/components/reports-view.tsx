@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { format, subDays } from "date-fns";
 import {
+  ChevronDown,
+  ChevronUp,
   Download,
   FileSpreadsheet,
   FileText,
@@ -27,10 +29,12 @@ import { useFilterOptions } from "@/features/qc/hooks/use-filter-options";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ErrorState } from "@/components/shared/error-state";
+import { TableSkeleton } from "@/components/shared/table-skeleton";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -64,6 +68,22 @@ const EMPTY_FILTERS: ReportFilters = {
   finalDecision: "",
 };
 
+/** Lower-priority report columns hide on small screens so the table fits phones. */
+const REPORT_COLUMN_VISIBILITY: Record<string, string> = {
+  product: "hidden sm:table-cell",
+  status: "hidden sm:table-cell",
+  qcBy: "hidden md:table-cell",
+  defectRate: "hidden md:table-cell",
+  rejectRate: "hidden md:table-cell",
+  collection: "hidden lg:table-cell",
+  submitted: "hidden lg:table-cell",
+  totalReceived: "hidden lg:table-cell",
+  issues: "hidden lg:table-cell",
+  pass: "hidden lg:table-cell",
+  rework: "hidden lg:table-cell",
+  reject: "hidden lg:table-cell",
+};
+
 function formatCell(value: string | number, key: string): string {
   if (typeof value === "number") {
     if (key === "passRate" || key === "defectRate" || key === "rejectRate") return `${value}%`;
@@ -76,6 +96,7 @@ export function ReportsView() {
   const [type, setType] = useState<ReportType>("records");
   const [filter, setFilter] = useState<ReportFilters>(EMPTY_FILTERS);
   const [showFilters, setShowFilters] = useState(true);
+  const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
 
   const optionsQuery = useFilterOptions();
   const options = optionsQuery.data;
@@ -90,6 +111,15 @@ export function ReportsView() {
 
   function update<K extends keyof ReportFilters>(key: K, value: ReportFilters[K]) {
     setFilter((current) => ({ ...current, [key]: value }));
+  }
+
+  function toggleRow(index: number) {
+    setExpandedRows((current) => {
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
   }
 
   function applyPreset(days: number | null) {
@@ -178,7 +208,7 @@ export function ReportsView() {
                 key={preset.label}
                 type="button"
                 onClick={() => applyPreset(preset.days)}
-                className="rounded-[3px] border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
+                className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-ink-soft shadow-hard-sm transition-[border-color,color,transform] duration-150 hover:border-ink hover:text-ink active:scale-[0.96]"
               >
                 {preset.label}
               </button>
@@ -195,22 +225,20 @@ export function ReportsView() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="rpt-from">Receiving date from</Label>
-              <Input
+              <DateInput
                 id="rpt-from"
-                type="date"
                 value={filter.dateFrom}
                 max={filter.dateTo || undefined}
-                onChange={(event) => update("dateFrom", event.target.value)}
+                onChange={(value) => update("dateFrom", value)}
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="rpt-to">Receiving date to</Label>
-              <Input
+              <DateInput
                 id="rpt-to"
-                type="date"
                 value={filter.dateTo}
                 min={filter.dateFrom || undefined}
-                onChange={(event) => update("dateTo", event.target.value)}
+                onChange={(value) => update("dateTo", value)}
               />
             </div>
             <div className="space-y-1.5">
@@ -332,24 +360,24 @@ export function ReportsView() {
       </Card>
 
       {reportQuery.isError ? (
-        <Alert variant="error">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{getApiErrorMessage(reportQuery.error)}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => void reportQuery.refetch()}>
-              Retry
-            </Button>
-          </div>
-        </Alert>
+        <ErrorState
+          title="Could not load the report"
+          message={getApiErrorMessage(reportQuery.error)}
+          onRetry={() => void reportQuery.refetch()}
+          retrying={reportQuery.isFetching}
+        />
       ) : null}
 
       {!report && reportQuery.isPending ? (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
             {Array.from({ length: 7 }).map((_, index) => (
-              <Skeleton key={index} className="h-[78px]" />
+              <Skeleton key={index} className="h-[78px] rounded-card" />
             ))}
           </div>
-          <Skeleton className="h-64 w-full" />
+          <Card className="overflow-hidden">
+            <TableSkeleton rows={6} columns={7} />
+          </Card>
         </div>
       ) : report ? (
         <>
@@ -439,13 +467,16 @@ export function ReportsView() {
                 }
               />
             ) : (
-              <Table>
+              <Table className="[&_th]:px-2 [&_td]:px-2 xl:[&_th]:px-3 xl:[&_td]:px-3">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-8 px-1 xl:hidden">
+                      <span className="sr-only">Row details</span>
+                    </TableHead>
                     {report.table.columns.map((column) => (
                       <TableHead
                         key={column.key}
-                        className={cn(column.align === "right" && "text-right")}
+                        className={cn(column.align === "right" && "text-right", REPORT_COLUMN_VISIBILITY[column.key])}
                       >
                         {column.label}
                       </TableHead>
@@ -453,21 +484,58 @@ export function ReportsView() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {report.table.rows.map((row, rowIndex) => (
-                    <TableRow key={rowIndex}>
-                      {report.table.columns.map((column) => (
-                        <TableCell
-                          key={column.key}
-                          className={cn(
-                            column.align === "right" && "tabular text-right",
-                            column.key === "receivingNumber" && "font-mono text-[12px] font-semibold",
-                          )}
-                        >
-                          {formatCell(row[column.key] ?? "", column.key)}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
+                  {report.table.rows.map((row, rowIndex) => {
+                    const expanded = expandedRows.has(rowIndex);
+                    const firstColumn = report.table.columns[0];
+                    const rowLabel = firstColumn ? formatCell(row[firstColumn.key] ?? "", firstColumn.key) : `Row ${rowIndex + 1}`;
+                    return (
+                      <Fragment key={`${rowIndex}-${rowLabel}`}>
+                        <TableRow>
+                          <TableCell className="w-8 px-1 xl:hidden">
+                            <button
+                              type="button"
+                              onClick={() => toggleRow(rowIndex)}
+                              aria-expanded={expanded}
+                              aria-label={`${expanded ? "Hide" : "Show"} details for ${rowLabel}`}
+                              className="inline-flex size-7 items-center justify-center rounded-[4px] text-ink-soft hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                            >
+                              {expanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                            </button>
+                          </TableCell>
+                          {report.table.columns.map((column) => (
+                            <TableCell
+                              key={column.key}
+                              className={cn(
+                                column.align === "right" && "tabular text-right",
+                                column.key === "receivingNumber" && "font-mono text-[12px] font-semibold",
+                                REPORT_COLUMN_VISIBILITY[column.key],
+                              )}
+                            >
+                              {formatCell(row[column.key] ?? "", column.key)}
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                        {expanded ? (
+                          <TableRow className="bg-paper/70 xl:hidden">
+                            <TableCell colSpan={report.table.columns.length + 1} className="p-0">
+                              <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 px-3 py-3 sm:grid-cols-3">
+                                {report.table.columns.map((column) => (
+                                  <div key={column.key} className="min-w-0">
+                                    <dt className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+                                      {column.label}
+                                    </dt>
+                                    <dd className="mt-0.5 break-words text-[13px] font-medium text-ink">
+                                      {formatCell(row[column.key] ?? "", column.key)}
+                                    </dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            </TableCell>
+                          </TableRow>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}
@@ -480,7 +548,20 @@ export function ReportsView() {
                 <CardDescription>Notes recorded for ISSUE findings on the matching records.</CardDescription>
               </CardHeader>
               <div className="max-h-[420px] overflow-y-auto border-t border-line">
-                <Table>
+                <ul className="divide-y divide-line sm:hidden">
+                  {report.issueNotes.map((issue, index) => (
+                    <li key={`${issue.receivingNumber}-${issue.parameter}-${index}`} className="space-y-1 px-4 py-3">
+                      <p className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[12px] font-semibold text-accent">
+                          {issue.receivingNumber}
+                        </span>
+                        <span className="text-[11px] font-semibold text-ink-soft">{issue.parameter}</span>
+                      </p>
+                      <p className="text-[13px] leading-relaxed text-ink-soft">{issue.notes || "—"}</p>
+                    </li>
+                  ))}
+                </ul>
+                <Table className="hidden sm:table">
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
                       <TableHead>Receiving No.</TableHead>

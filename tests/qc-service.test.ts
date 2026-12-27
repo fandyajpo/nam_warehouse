@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { auditLogs } from "@/lib/db/schema";
 import {
   asActor,
   captureAppError,
@@ -52,7 +54,7 @@ function inputFromDetail(
     ...(detail.collection ? { collection: detail.collection } : {}),
     totalReceived: detail.totalReceived,
     receivedBy: detail.receivedBy,
-    qcBy: detail.qcBy.id,
+    qcBy: detail.qcBy?.id ?? null,
     ...(detail.notes ? { notes: detail.notes } : {}),
     summary: { ...detail.summary },
     checks: detail.checks.map((check) => ({
@@ -133,7 +135,7 @@ describe("record creation and assignment", () => {
     expect(created.receivingNumber).toBe("RCV-20260105-0003");
     expect(created.createdBy).toEqual({ id: admin.id, name: admin.name });
     expect(created.qcBy).toEqual({ id: employee2.id, name: employee2.name });
-    expect(created.createdBy.id).not.toBe(created.qcBy.id);
+    expect(created.createdBy.id).not.toBe(created.qcBy?.id);
   });
 
   it("prevents employees from assigning another employee as QC", async () => {
@@ -153,11 +155,24 @@ describe("record creation and assignment", () => {
     expect(reassign).toMatchObject({ status: 403, code: "FORBIDDEN" });
   });
 
-  it("requires administrators to choose an active EMPLOYEE as QC", async () => {
-    expect(await captureAppError(qc.createRecord(asActor(admin), recordInput()))).toMatchObject({
-      status: 400,
-      code: "QC_ASSIGNEE_REQUIRED",
-    });
+  it("lets administrators leave QC by empty and validates any assigned QC employee", async () => {
+    const unassigned = await qc.createRecord(
+      asActor(admin),
+      recordInput({ receivingDate: "2026-01-08", supplier: "PT Tanpa QC", product: "Bag" }),
+    );
+    expect(unassigned.qcBy).toBeNull();
+    const assigned = await qc.updateRecord(
+      asActor(admin),
+      unassigned.id,
+      inputFromDetail(unassigned, { qcBy: employee1.id }),
+    );
+    expect(assigned.qcBy?.id).toBe(employee1.id);
+    const cleared = await qc.updateRecord(
+      asActor(admin),
+      unassigned.id,
+      inputFromDetail(assigned, { qcBy: null }),
+    );
+    expect(cleared.qcBy).toBeNull();
     expect(
       await captureAppError(qc.createRecord(asActor(admin), recordInput({ qcBy: admin.id }))),
     ).toMatchObject({ status: 400, code: "INVALID_QC_ASSIGNEE" });
@@ -179,7 +194,7 @@ describe("record creation and assignment", () => {
       asActor(admin),
       recordInput({ receivingDate: "2026-01-06", qcBy: employee1.id }),
     );
-    expect(created.qcBy.id).toBe(employee1.id);
+    expect(created.qcBy?.id).toBe(employee1.id);
 
     const reassigned = await qc.updateRecord(
       asActor(admin),
@@ -187,7 +202,7 @@ describe("record creation and assignment", () => {
       inputFromDetail(created, { qcBy: employee2.id }),
     );
     expect(reassigned.createdBy.id).toBe(admin.id);
-    expect(reassigned.qcBy.id).toBe(employee2.id);
+    expect(reassigned.qcBy?.id).toBe(employee2.id);
   });
 });
 
@@ -224,7 +239,7 @@ describe("record visibility", () => {
 
   it("scopes list results and ignores an employee's qcBy filter for other people", async () => {
     const ownList = await qc.listRecords(asActor(employee1), { pageSize: 100 });
-    expect(ownList.items.every((item) => item.createdBy.id === employee1.id || item.qcBy.id === employee1.id)).toBe(true);
+    expect(ownList.items.every((item) => item.createdBy.id === employee1.id || item.qcBy?.id === employee1.id)).toBe(true);
     // The admin-created record reassigned from Ayu to Budi is no longer visible to Ayu.
     expect(ownList.items.some((item) => item.receivingNumber === "RCV-20260106-0001")).toBe(false);
     expect(ownList.items.some((item) => item.receivingNumber === "RCV-20260107-0002")).toBe(false);
@@ -240,7 +255,7 @@ describe("record visibility", () => {
     expect(adminList.items.some((item) => item.receivingNumber === "RCV-20260107-0002")).toBe(true);
 
     const byQc = await qc.listRecords(asActor(admin2), { qcBy: employee2.id, pageSize: 100 });
-    expect(byQc.items.every((item) => item.qcBy.id === employee2.id)).toBe(true);
+    expect(byQc.items.every((item) => item.qcBy?.id === employee2.id)).toBe(true);
     expect(byQc.items.some((item) => item.receivingNumber === "RCV-20260107-0002")).toBe(true);
 
     const search = await qc.listRecords(asActor(admin2), { search: "RCV-20260107-0002" });
@@ -316,13 +331,13 @@ describe("draft editing, submission validation, read-only state and reopening", 
     expect(submitted.status).toBe("SUBMITTED");
     expect(submitted.submittedAt).not.toBeNull();
     expect(submitted.finalDecision).toBe("PARTIAL_PASS");
-    expect(submitted.permissions).toEqual({ canEdit: false, canSubmit: false, canReopen: false });
+    expect(submitted.permissions).toEqual({ canEdit: true, canSubmit: false, canReopen: false });
     expect(ready.supplier).toBe("PT Kulit Nusantara");
     // Submitting your own record sends no notification to yourself.
     expect(ctx.emails).toHaveLength(0);
   });
 
-  it("treats submitted records as read-only and allows only audited admin reopen", async () => {
+  it("keeps submitted records editable and allows only audited admin reopen", async () => {
     const created = await qc.createRecord(
       asActor(employee1),
       recordInput({ receivingDate: "2026-02-13", supplier: "PT Kulit Nusantara" }),
@@ -330,16 +345,20 @@ describe("draft editing, submission validation, read-only state and reopening", 
     const submitted = await qc.submitRecord(asActor(employee1), created.id);
     expect(submitted.status).toBe("SUBMITTED");
 
-    expect(
-      await captureAppError(
-        qc.updateRecord(asActor(employee1), created.id, inputFromDetail(submitted, { supplier: "Changed" })),
-      ),
-    ).toMatchObject({ status: 409, code: "RECORD_LOCKED" });
-    expect(
-      await captureAppError(
-        qc.updateRecord(asActor(admin), created.id, inputFromDetail(submitted, { supplier: "Changed" })),
-      ),
-    ).toMatchObject({ status: 409, code: "RECORD_LOCKED" });
+    const editedByOwner = await qc.updateRecord(
+      asActor(employee1),
+      created.id,
+      inputFromDetail(submitted, { supplier: "Changed" }),
+    );
+    expect(editedByOwner.status).toBe("SUBMITTED");
+    expect(editedByOwner.supplier).toBe("Changed");
+    const editedByAdmin = await qc.updateRecord(
+      asActor(admin),
+      created.id,
+      inputFromDetail(editedByOwner, { supplier: "Changed by admin" }),
+    );
+    expect(editedByAdmin.status).toBe("SUBMITTED");
+    expect(editedByAdmin.supplier).toBe("Changed by admin");
     expect(await captureAppError(qc.submitRecord(asActor(employee1), created.id))).toMatchObject({
       status: 409,
       code: "RECORD_ALREADY_SUBMITTED",
@@ -452,6 +471,237 @@ describe("notifications and audit trail", () => {
       (entry) => entry.action === "qc.submitted" && (entry.newValue as { status?: string }).status === "SUBMITTED",
     );
     expect(submitEntry?.newValue).toMatchObject({ finalDecision: "PASS", totalReceived: 10 });
+  });
+});
+
+describe("record rollback and deletion", () => {
+  it("lets an admin roll back an edit, restores the earlier values, keeps the status and writes an audit entry", async () => {
+    const created = await qc.createRecord(
+      asActor(employee1),
+      recordInput({
+        receivingDate: "2026-06-01",
+        supplier: "PT Asli",
+        product: "Dompet Asli",
+        notes: "Nilai awal.",
+      }),
+    );
+    const edited = await qc.updateRecord(
+      asActor(admin),
+      created.id,
+      inputFromDetail(created, {
+        supplier: "PT Salah",
+        product: "Produk Salah",
+        notes: "Nilai salah.",
+        summary: { passQuantity: 6, reworkQuantity: 4, rejectQuantity: 0 },
+        finalDecision: "PARTIAL_PASS",
+      }),
+    );
+    expect(edited.supplier).toBe("PT Salah");
+    expect(edited.status).toBe("DRAFT");
+
+    const historyBefore = await qc.getRecordHistory(asActor(admin), created.id);
+    const editEntry = historyBefore.find(
+      (entry) =>
+        entry.action === "qc.updated" &&
+        (entry.newValue as { supplier?: string }).supplier === "PT Salah",
+    );
+    expect(editEntry).toBeDefined();
+
+    const rolledBack = await qc.rollbackRecord(asActor(admin), created.id, {
+      auditId: editEntry?.id ?? "",
+    });
+    expect(rolledBack.supplier).toBe("PT Asli");
+    expect(rolledBack.product).toBe("Dompet Asli");
+    expect(rolledBack.notes).toBe("Nilai awal.");
+    expect(rolledBack.summary).toEqual({ passQuantity: 10, reworkQuantity: 0, rejectQuantity: 0 });
+    expect(rolledBack.finalDecision).toBe("PASS");
+    expect(rolledBack.checks).toHaveLength(PARAMETER_KEYS.length);
+    expect(rolledBack.status).toBe("DRAFT");
+
+    const historyAfter = await qc.getRecordHistory(asActor(admin), created.id);
+    const rollbackEntry = historyAfter.find((entry) => entry.action === "qc.rolled_back");
+    expect(rollbackEntry).toBeDefined();
+    expect(rollbackEntry?.actorId).toBe(admin.id);
+    expect(rollbackEntry?.entityType).toBe("qc_record");
+    expect(rollbackEntry?.entityId).toBe(created.id);
+    expect(rollbackEntry?.oldValue).toMatchObject({ supplier: "PT Salah", product: "Produk Salah" });
+    expect(rollbackEntry?.newValue).toMatchObject({
+      supplier: "PT Asli",
+      product: "Dompet Asli",
+      restoredFromAuditId: editEntry?.id,
+    });
+  });
+
+  it("keeps a submitted record SUBMITTED after an admin rollback", async () => {
+    const created = await qc.createRecord(
+      asActor(employee1),
+      recordInput({ receivingDate: "2026-06-02", supplier: "PT Submit", product: "Tas" }),
+    );
+    const submitted = await qc.submitRecord(asActor(employee1), created.id);
+    expect(submitted.status).toBe("SUBMITTED");
+
+    const edited = await qc.updateRecord(
+      asActor(admin),
+      created.id,
+      inputFromDetail(submitted, { supplier: "PT Salah Setelah Submit" }),
+    );
+    expect(edited.status).toBe("SUBMITTED");
+
+    const history = await qc.getRecordHistory(asActor(admin), created.id);
+    const editEntry = history.find((entry) => entry.action === "qc.updated");
+    const rolledBack = await qc.rollbackRecord(asActor(admin), created.id, {
+      auditId: editEntry?.id ?? "",
+    });
+    expect(rolledBack.supplier).toBe("PT Submit");
+    expect(rolledBack.status).toBe("SUBMITTED");
+    expect(rolledBack.submittedAt).not.toBeNull();
+
+    const after = await qc.getRecordHistory(asActor(admin), created.id);
+    expect(after.some((entry) => entry.action === "qc.rolled_back")).toBe(true);
+  });
+
+  it("resolves user names in history and allows a rollback from the rolled-back record", async () => {
+    const created = await qc.createRecord(
+      asActor(admin),
+      recordInput({ receivingDate: "2026-06-02", qcBy: employee1.id }),
+    );
+    const edited = await qc.updateRecord(
+      asActor(admin),
+      created.id,
+      inputFromDetail(created, { supplier: "PT Diubah", qcBy: employee2.id }),
+    );
+    expect(edited.qcBy?.id).toBe(employee2.id);
+    const history = await qc.getRecordHistory(asActor(admin), created.id);
+    const editEntry = history.find((entry) => entry.action === "qc.updated");
+    expect(editEntry?.actorName).toBe(admin.name);
+    expect(editEntry?.userNames[employee1.id]).toBe(employee1.name);
+    expect(editEntry?.userNames[employee2.id]).toBe(employee2.name);
+
+    const rolledBack = await qc.rollbackRecord(asActor(admin), created.id, {
+      auditId: editEntry?.id ?? "",
+    });
+    expect(rolledBack.supplier).toBe("PT Kulit Nusantara");
+    expect(rolledBack.qcBy?.id).toBe(employee1.id);
+
+    // Rolling back the same edit twice changes nothing and says so.
+    expect(
+      await captureAppError(
+        qc.rollbackRecord(asActor(admin), created.id, { auditId: editEntry?.id ?? "" }),
+      ),
+    ).toMatchObject({ status: 409, code: "ROLLBACK_NO_CHANGE" });
+
+    // The rollback entry keeps the edited version as its old snapshot, so an
+    // admin can roll the rolled-back record forward to that version again.
+    const afterRollback = await qc.getRecordHistory(asActor(admin), created.id);
+    const rollbackEntry = afterRollback.find((entry) => entry.action === "qc.rolled_back");
+    expect(rollbackEntry?.actorName).toBe(admin.name);
+    expect(rollbackEntry?.createdAt).toBeTruthy();
+    const restoredAgain = await qc.rollbackRecord(asActor(admin), created.id, {
+      auditId: rollbackEntry?.id ?? "",
+    });
+    expect(restoredAgain.supplier).toBe("PT Diubah");
+    expect(restoredAgain.qcBy?.id).toBe(employee2.id);
+    expect(restoredAgain.status).toBe("DRAFT");
+    const finalHistory = await qc.getRecordHistory(asActor(admin), created.id);
+    expect(finalHistory.filter((entry) => entry.action === "qc.rolled_back")).toHaveLength(2);
+    expect(finalHistory[0]?.action).toBe("qc.rolled_back");
+  });
+
+  it("rejects rollback entries that have no full earlier version", async () => {
+    const created = await qc.createRecord(
+      asActor(employee1),
+      recordInput({ receivingDate: "2026-06-03" }),
+    );
+    const history = await qc.getRecordHistory(asActor(admin), created.id);
+    const createdEntry = history.find((entry) => entry.action === "qc.created");
+    expect(
+      await captureAppError(
+        qc.rollbackRecord(asActor(admin), created.id, { auditId: createdEntry?.id ?? "" }),
+      ),
+    ).toMatchObject({ status: 400, code: "ROLLBACK_UNAVAILABLE" });
+  });
+
+  it("does not let employees roll back or delete records", async () => {
+    const created = await qc.createRecord(
+      asActor(employee1),
+      recordInput({ receivingDate: "2026-06-04", supplier: "PT Milik Karyawan" }),
+    );
+    await qc.updateRecord(
+      asActor(employee1),
+      created.id,
+      inputFromDetail(created, { supplier: "PT Diubah" }),
+    );
+    const history = await qc.getRecordHistory(asActor(admin), created.id);
+    const editEntry = history.find((entry) => entry.action === "qc.updated");
+
+    expect(
+      await captureAppError(
+        qc.rollbackRecord(asActor(employee1), created.id, { auditId: editEntry?.id ?? "" }),
+      ),
+    ).toMatchObject({ status: 403, code: "FORBIDDEN" });
+    expect(
+      await captureAppError(qc.deleteRecords(asActor(employee1), { ids: [created.id] })),
+    ).toMatchObject({ status: 403, code: "FORBIDDEN" });
+
+    // The record still exists with its edited value and no rollback or delete entries.
+    const stillThere = await qc.getRecord(asActor(employee1), created.id);
+    expect(stillThere.supplier).toBe("PT Diubah");
+    const after = await qc.getRecordHistory(asActor(admin), created.id);
+    expect(after.some((entry) => entry.action === "qc.rolled_back" || entry.action === "qc.deleted")).toBe(false);
+  });
+
+  it("lets an admin delete records and writes an audit entry for each deleted record", async () => {
+    const first = await qc.createRecord(
+      asActor(employee1),
+      recordInput({ receivingDate: "2026-06-05", supplier: "PT Hapus Satu" }),
+    );
+    const second = await qc.createRecord(
+      asActor(admin),
+      recordInput({ receivingDate: "2026-06-05", supplier: "PT Hapus Dua" }),
+    );
+
+    const result = await qc.deleteRecords(asActor(admin), { ids: [first.id, second.id] });
+    expect(result.deleted).toBe(2);
+
+    expect(await captureAppError(qc.getRecord(asActor(admin), first.id))).toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    expect(await captureAppError(qc.getRecord(asActor(admin), second.id))).toMatchObject({
+      status: 404,
+    });
+    const list = await qc.listRecords(asActor(admin), { search: "RCV-20260605", pageSize: 100 });
+    expect(list.items.some((item) => item.id === first.id || item.id === second.id)).toBe(false);
+
+    for (const [record, supplier] of [
+      [first, "PT Hapus Satu"],
+      [second, "PT Hapus Dua"],
+    ] as const) {
+      const [entry] = await ctx.db
+        .select()
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.entityType, "qc_record"),
+            eq(auditLogs.entityId, record.id),
+            eq(auditLogs.action, "qc.deleted"),
+          ),
+        );
+      expect(entry).toBeDefined();
+      expect(entry?.actorId).toBe(admin.id);
+      const oldValue = JSON.parse(entry?.oldValue ?? "{}") as Record<string, unknown>;
+      expect(oldValue).toMatchObject({
+        receivingNumber: record.receivingNumber,
+        supplier,
+        totalReceived: 10,
+        summary: { passQuantity: 10, reworkQuantity: 0, rejectQuantity: 0 },
+      });
+      expect(oldValue.checks).toHaveLength(PARAMETER_KEYS.length);
+      expect(JSON.parse(entry?.newValue ?? "{}")).toMatchObject({
+        deleted: true,
+        receivingNumber: record.receivingNumber,
+      });
+    }
   });
 });
 

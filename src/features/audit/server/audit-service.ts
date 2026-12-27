@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database, DbExecutor } from "@/lib/db/client";
 import { auditLogs, user } from "@/lib/db/schema";
 
@@ -44,6 +44,17 @@ export interface AuditLogEntry {
   oldValue: unknown;
   newValue: unknown;
   createdAt: string;
+  /** Names for user ids stored inside oldValue / newValue (for example qcBy). */
+  userNames: Record<string, string>;
+}
+
+function collectUserIds(value: unknown, ids: Set<string>): void {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const record = value as Record<string, unknown>;
+  for (const key of ["qcBy", "createdBy"]) {
+    const id = record[key];
+    if (typeof id === "string" && id.length > 0) ids.add(id);
+  }
 }
 
 function parseJson(value: string | null): unknown {
@@ -76,10 +87,11 @@ export async function listAuditLogsForEntity(
     .from(auditLogs)
     .innerJoin(user, eq(user.id, auditLogs.actorId))
     .where(and(eq(auditLogs.entityType, entityType), eq(auditLogs.entityId, entityId)))
-    .orderBy(desc(auditLogs.createdAt))
+    // Newest first. rowid breaks ties when two entries share the same millisecond.
+    .orderBy(desc(auditLogs.createdAt), desc(sql`audit_logs.rowid`))
     .limit(limit);
 
-  return rows.map((row) => ({
+  const entries = rows.map((row) => ({
     id: row.id,
     actorId: row.actorId,
     actorName: row.actorName,
@@ -90,4 +102,20 @@ export async function listAuditLogsForEntity(
     newValue: parseJson(row.newValue),
     createdAt: row.createdAt.toISOString(),
   }));
+
+  const userIds = new Set<string>();
+  for (const entry of entries) {
+    collectUserIds(entry.oldValue, userIds);
+    collectUserIds(entry.newValue, userIds);
+  }
+  const userNames: Record<string, string> = {};
+  if (userIds.size > 0) {
+    const users = await db
+      .select({ id: user.id, name: user.name })
+      .from(user)
+      .where(inArray(user.id, [...userIds]));
+    for (const row of users) userNames[row.id] = row.name;
+  }
+
+  return entries.map((entry) => ({ ...entry, userNames }));
 }

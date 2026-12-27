@@ -22,6 +22,23 @@ export const updateUserSchema = z
 
 export type UpdateUserInput = z.input<typeof updateUserSchema>;
 
+export const bulkUpdateUserStatusSchema = z.object({
+  ids: z
+    .array(z.string().trim().min(1))
+    .min(1, "Select at least one user.")
+    .max(200, "Select 200 users or fewer."),
+  isActive: z.boolean(),
+});
+
+export type BulkUpdateUserStatusInput = z.input<typeof bulkUpdateUserStatusSchema>;
+
+export const userExportQuerySchema = z.object({
+  ids: z.string().trim().max(20000).optional(),
+  search: z.string().trim().max(100).optional(),
+  role: z.enum(ROLES).optional(),
+  status: z.enum(["active", "inactive"]).optional(),
+});
+
 export const userListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(5).max(100).default(10),

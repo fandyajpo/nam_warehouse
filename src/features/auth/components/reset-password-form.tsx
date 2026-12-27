@@ -99,6 +99,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             id="password"
             type="password"
             autoComplete="new-password"
+            placeholder="At least 10 characters"
             aria-invalid={Boolean(errors.password)}
             {...register("password")}
           />
@@ -110,6 +111,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             id="confirmPassword"
             type="password"
             autoComplete="new-password"
+            placeholder="Repeat the new password"
             aria-invalid={Boolean(errors.confirmPassword)}
             {...register("confirmPassword")}
           />

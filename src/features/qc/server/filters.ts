@@ -1,8 +1,9 @@
-import { eq, gte, lte, or } from "drizzle-orm";
+import { eq, gte, isNull, lte, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { receivingRecords } from "@/lib/db/schema";
 import { canViewAllRecords } from "@/lib/permissions";
 import type { AnalyticsFilter } from "@/schemas/qc";
+import { QC_FILTER_MINE, QC_FILTER_UNASSIGNED } from "@/types/domain";
 import type { Actor } from "@/types/domain";
 
 /** Employees only see records they created or were assigned as QC. */
@@ -26,9 +27,16 @@ export function recordFilterConditions(actor: Actor, filter: AnalyticsFilter): S
   if (filter.collection) conditions.push(eq(receivingRecords.collection, filter.collection));
   if (filter.status) conditions.push(eq(receivingRecords.status, filter.status));
   if (filter.finalDecision) conditions.push(eq(receivingRecords.finalDecision, filter.finalDecision));
-  // Only administrators can filter by another QC employee; employee scope
-  // already restricts rows to their own records.
-  if (filter.qcBy && canViewAllRecords(actor.role)) {
+  // "My records" and "Unassigned" work for every role. Other employee ids are
+  // only available to administrators; employee scope already limits rows to
+  // their own records.
+  if (filter.qcBy === QC_FILTER_MINE) {
+    conditions.push(
+      or(eq(receivingRecords.createdBy, actor.id), eq(receivingRecords.qcBy, actor.id)) as SQL,
+    );
+  } else if (filter.qcBy === QC_FILTER_UNASSIGNED) {
+    conditions.push(isNull(receivingRecords.qcBy));
+  } else if (filter.qcBy && canViewAllRecords(actor.role)) {
     conditions.push(eq(receivingRecords.qcBy, filter.qcBy));
   }
   return conditions;

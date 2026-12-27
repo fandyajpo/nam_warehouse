@@ -19,7 +19,7 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
           <span className="font-serif text-xl font-semibold tracking-tight">QCMS</span>
         </div>
         <div className="relative max-w-md">
-          <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.2em] text-[#5eead4]">
+          <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.2em] text-gold">
             Quality Control Management
           </p>
           <p className="font-serif text-[40px] leading-[1.08] font-medium tracking-[-0.015em] text-balance">

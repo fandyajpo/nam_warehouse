@@ -19,7 +19,13 @@ import {
 import { getDb } from "@/lib/db/client";
 import { ROLE_META } from "@/features/qc/constants";
 import { loadInspectionParameters } from "@/features/settings/server/parameter-service";
+import { listEmailDeliveries } from "@/features/settings/server/email-log-service";
+import { createDemoCleanupService } from "@/features/settings/server/cleanup-service";
+import { describeEmailFailure } from "@/lib/email/status";
+import { formatDateTime } from "@/lib/format";
 import { InspectionParametersEditor } from "@/features/settings/components/inspection-parameters-editor";
+import { EmailDeliveryTools } from "@/features/settings/components/email-delivery-tools";
+import { CleanupDemoCard } from "@/features/settings/components/cleanup-demo-card";
 import { ROLES } from "@/types/domain";
 import type { Role } from "@/types/domain";
 import { PageHeader } from "@/components/shared/page-header";
@@ -61,8 +67,14 @@ function StatusPill({ ok, label }: { ok: boolean; label: string }) {
 }
 
 export default async function SettingsPage() {
-  await requirePageActor(["SUPER_ADMIN"]);
-  const parameters = await loadInspectionParameters(getDb());
+  const actor = await requirePageActor(["SUPER_ADMIN"]);
+  const db = getDb();
+  const [parameters, deliveries, cleanupPreview] = await Promise.all([
+    loadInspectionParameters(db),
+    listEmailDeliveries(db),
+    createDemoCleanupService({ db }).previewDemoData(actor),
+  ]);
+  const latestDelivery = deliveries[0];
 
   const smtpReady = isSmtpConfigured();
   const dbUrl = getDatabaseUrl();
@@ -84,6 +96,16 @@ export default async function SettingsPage() {
             <strong>SMTP is not configured.</strong> Account invitations and notifications are created but not
             delivered. Set SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, and EMAIL_FROM to enable
             email delivery through Sendust.
+          </span>
+        </Alert>
+      ) : latestDelivery && latestDelivery.status !== "sent" ? (
+        <Alert variant="error">
+          <span>
+            <strong>Email delivery is failing.</strong> The last email to {latestDelivery.recipient} was not
+            sent at {formatDateTime(latestDelivery.createdAt)}.{" "}
+            {describeEmailFailure(latestDelivery.status, latestDelivery.errorCode ?? undefined)}
+            {latestDelivery.errorCode ? ` (Error code: ${latestDelivery.errorCode})` : ""} Test the connection
+            with the button below, then update the SMTP values in the server environment.
           </span>
         </Alert>
       ) : null}
@@ -124,7 +146,7 @@ export default async function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="email-delivery">
           <CardHeader>
             <CardTitle>Email delivery (Sendust)</CardTitle>
             <CardDescription>Transactional email sent from the server only.</CardDescription>
@@ -160,9 +182,37 @@ export default async function SettingsPage() {
                 <dd className="text-right font-medium text-ink">SMTP password and auth secret stay server-side</dd>
               </div>
             </dl>
+            {deliveries.length > 0 ? (
+              <div className="mt-4 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-ink-soft">
+                  Recent email attempts
+                </p>
+                <ul className="divide-y divide-line rounded-[5px] border border-line bg-paper/60 text-[12px]">
+                  {deliveries.map((delivery) => (
+                    <li key={delivery.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium text-ink">{delivery.recipient}</span>
+                        <span className="block text-muted">
+                          {delivery.kind.replaceAll("_", " ")} · {formatDateTime(delivery.createdAt)}
+                          {delivery.errorCode ? ` · ${delivery.errorCode}` : ""}
+                        </span>
+                      </span>
+                      <Badge tone={delivery.status === "sent" ? "pass" : delivery.status === "skipped" ? "hold" : "reject"}>
+                        {delivery.status}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="mt-4">
+              <EmailDeliveryTools defaultEmail={actor.email} />
+            </div>
           </CardContent>
         </Card>
       </div>
+
+      <CleanupDemoCard preview={cleanupPreview} />
 
       <Card>
         <CardHeader>

@@ -5,12 +5,17 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  FileSpreadsheet,
+  FileText,
   KeyRound,
   MoreHorizontal,
   Pencil,
   RotateCcw,
   Search,
+  Trash2,
+  UserCheck,
   UserPlus,
+  UserX,
   X,
 } from "lucide-react";
 import {
@@ -26,20 +31,30 @@ import { ROLES } from "@/types/domain";
 import { ROLE_META } from "@/features/qc/constants";
 import type { PublicUser } from "@/features/users/server/user-service";
 import { createUserSchema } from "@/schemas/user";
+import { useQuery } from "@tanstack/react-query";
+import { useBulkSetUserActive } from "@/features/users/hooks/use-bulk-set-user-active";
+import { useDeleteUser } from "@/features/users/hooks/use-delete-user";
 import {
   useInviteUser,
 } from "@/features/users/hooks/use-invite-user";
 import { useResetUserPassword } from "@/features/users/hooks/use-reset-user-password";
 import { useUpdateUser } from "@/features/users/hooks/use-update-user";
 import { useUsers } from "@/features/users/hooks/use-users";
-import { ApiClientError, getApiErrorMessage, type QueryValue } from "@/lib/api/client";
+import { fetchEmailDeliveries } from "@/features/settings/api/settings-api";
+import { userKeys } from "@/features/users/hooks/query-keys";
+import { describeEmailFailure } from "@/lib/email/status";
+import { ApiClientError, buildQuery, getApiErrorMessage, type QueryValue } from "@/lib/api/client";
 import { formatDateTime } from "@/lib/format";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useTableSelection } from "@/hooks/use-table-selection";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { ActiveBadge, RoleBadge } from "@/components/shared/status-badges";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PaginationBar } from "@/components/shared/pagination-bar";
+import { BulkActionBar } from "@/components/shared/bulk-action-bar";
+import { SelectCheckbox } from "@/components/shared/select-checkbox";
+import { TableSkeleton } from "@/components/shared/table-skeleton";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,7 +79,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -83,6 +97,12 @@ const SORTABLE: Record<string, UserSortField> = {
   email: "email",
   role: "role",
   createdAt: "createdAt",
+};
+
+/** Lower-priority columns hide on small screens so the table fits phones. */
+const USER_COLUMN_VISIBILITY: Record<string, string> = {
+  email: "hidden md:table-cell",
+  createdAt: "hidden lg:table-cell",
 };
 
 const features = tableFeatures({ rowPaginationFeature, rowSortingFeature });
@@ -104,13 +124,13 @@ function asRole(value: string): Role {
   return (ROLES as readonly string[]).includes(value) ? (value as Role) : "EMPLOYEE";
 }
 
-function emailToast(prefix: string, status: string): void {
+function emailToast(prefix: string, status: string, errorCode?: string | null): void {
   if (status === "sent") {
     toast.success(`${prefix} email sent.`);
-  } else if (status === "skipped") {
-    toast.warning(`${prefix} saved, but no email was sent because SMTP is not configured.`);
   } else {
-    toast.warning(`${prefix} saved, but the email could not be delivered. Check SMTP settings.`);
+    toast.warning(`${prefix} saved, but the email was not sent. ${describeEmailFailure(status, errorCode ?? undefined)}`, {
+      duration: 9000,
+    });
   }
 }
 
@@ -118,9 +138,20 @@ export function UsersManagement({ actor }: { actor: Actor }) {
   const inviteUserMutation = useInviteUser();
   const updateUserMutation = useUpdateUser();
   const resetUserMutation = useResetUserPassword();
+  const deleteUserMutation = useDeleteUser();
+  const bulkStatusMutation = useBulkSetUserActive();
   const invitePending = inviteUserMutation.isPending;
   const editPending = updateUserMutation.isPending;
   const resetPending = resetUserMutation.isPending;
+  const deletePending = deleteUserMutation.isPending;
+  const bulkPending = bulkStatusMutation.isPending;
+  const deliveriesQuery = useQuery({
+    queryKey: userKeys.emailDeliveries,
+    queryFn: fetchEmailDeliveries,
+    staleTime: 10_000,
+  });
+  const latestDelivery = deliveriesQuery.data?.[0];
+  const { selectedIds, clearSelection, toggleRow, togglePage } = useTableSelection();
   const [searchInput, setSearchInput] = useState("");
   const debouncedSearch = useDebouncedValue(searchInput.trim(), 350);
   const [roleFilter, setRoleFilter] = useState("");
@@ -140,6 +171,9 @@ export function UsersManagement({ actor }: { actor: Actor }) {
 
   const [resetTarget, setResetTarget] = useState<PublicUser | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<PublicUser | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const queryParams = useMemo<Record<string, QueryValue>>(
     () => ({
@@ -232,6 +266,21 @@ export function UsersManagement({ actor }: { actor: Actor }) {
                     <KeyRound />
                     {target.mustSetPassword ? "Resend invitation" : "Send reset email"}
                   </DropdownMenuItem>
+                  {target.id !== actor.id ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="text-reject focus:bg-reject-soft"
+                        onSelect={() => {
+                          setDeleteTarget(target);
+                          setDeleteError(null);
+                        }}
+                      >
+                        <Trash2 />
+                        Delete user
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             );
@@ -250,6 +299,26 @@ export function UsersManagement({ actor }: { actor: Actor }) {
     rowCount: data?.total ?? 0,
   });
 
+  function changePage(next: number) {
+    clearSelection();
+    setPage(next);
+  }
+
+  async function applyBulkStatus(isActive: boolean) {
+    try {
+      const result = await bulkStatusMutation.mutateAsync({ ids: [...selectedIds], isActive });
+      const verb = isActive ? "activated" : "deactivated";
+      toast.success(
+        `${result.updated} user${result.updated === 1 ? "" : "s"} ${verb}${
+          result.skipped > 0 ? ` (${result.skipped} already ${isActive ? "active" : "inactive"})` : ""
+        }.`,
+      );
+      clearSelection();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
+    }
+  }
+
   function toggleSort(columnId: string) {
     const field = SORTABLE[columnId];
     if (!field) return;
@@ -259,6 +328,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
       setSortBy(field);
       setSortOrder(field === "createdAt" ? "desc" : "asc");
     }
+    clearSelection();
     setPage(1);
   }
 
@@ -281,7 +351,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
     }
     try {
       const result = await inviteUserMutation.mutateAsync(parsed.data);
-      emailToast("Account", result.inviteEmailStatus);
+      emailToast("Account", result.inviteEmailStatus, result.inviteEmailErrorCode);
       setInviteOpen(false);
     } catch (error) {
       setInviteError(getApiErrorMessage(error));
@@ -320,16 +390,49 @@ export function UsersManagement({ actor }: { actor: Actor }) {
     setResetError(null);
     try {
       const result = await resetUserMutation.mutateAsync(resetTarget.id);
-      emailToast(resetTarget.mustSetPassword ? "Invitation" : "Password reset", result.emailStatus);
+      emailToast(
+        resetTarget.mustSetPassword ? "Invitation" : "Password reset",
+        result.emailStatus,
+        result.emailErrorCode,
+      );
       setResetTarget(null);
     } catch (error) {
       setResetError(getApiErrorMessage(error));
     }
   }
 
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+    try {
+      await deleteUserMutation.mutateAsync(deleteTarget.id);
+      toast.success(`${deleteTarget.name} was deleted. The email address is free again.`);
+      clearSelection();
+      setDeleteTarget(null);
+    } catch (error) {
+      setDeleteError(getApiErrorMessage(error));
+    }
+  }
+
   const hasFilters = searchInput.trim().length > 0 || roleFilter !== "" || statusFilter !== "";
   const rows = table.getRowModel().rows;
   const isSelfEdit = editTarget?.id === actor.id;
+  const pageIds = rows.map((row) => row.original.id);
+  const selectedCount = selectedIds.size;
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+  const somePageSelected = pageIds.some((id) => selectedIds.has(id));
+  // With no selection, exports use the current filters. With a selection,
+  // exports contain only the selected users.
+  const exportScope =
+    selectedCount > 0
+      ? { ids: [...selectedIds].join(",") }
+      : {
+          search: debouncedSearch || undefined,
+          role: roleFilter || undefined,
+          status: statusFilter || undefined,
+        };
+  const xlsxHref = `/api/users/export${buildQuery({ ...exportScope, format: "xlsx" })}`;
+  const pdfHref = `/api/users/export${buildQuery({ ...exportScope, format: "pdf" })}`;
 
   return (
     <div className="space-y-5">
@@ -338,12 +441,40 @@ export function UsersManagement({ actor }: { actor: Actor }) {
         title="Users & roles"
         description="Invite Admins and Employees, change roles, turn access on or off, and send invitation or password reset emails."
         actions={
-          <Button type="button" onClick={openInviteDialog}>
-            <UserPlus />
-            Invite user
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <a href={xlsxHref}>
+                <FileSpreadsheet />
+                Excel
+              </a>
+            </Button>
+            <Button asChild variant="outline">
+              <a href={pdfHref}>
+                <FileText />
+                PDF
+              </a>
+            </Button>
+            <Button type="button" onClick={openInviteDialog}>
+              <UserPlus />
+              Invite user
+            </Button>
+          </>
         }
       />
+
+      {latestDelivery && latestDelivery.status !== "sent" ? (
+        <Alert variant="warning">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Email delivery problem.</strong> The last email to {latestDelivery.recipient} was not sent.{" "}
+              {describeEmailFailure(latestDelivery.status, latestDelivery.errorCode ?? undefined)}
+            </span>
+            <Button asChild variant="outline" size="sm">
+              <a href="/settings#email-delivery">Open email settings</a>
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
 
       <Card>
         <div className="flex flex-wrap items-end gap-3 px-3.5 py-3">
@@ -356,6 +487,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
               id="user-search"
               value={searchInput}
               onChange={(event) => {
+                clearSelection();
                 setSearchInput(event.target.value);
                 setPage(1);
               }}
@@ -366,6 +498,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
               <button
                 type="button"
                 onClick={() => {
+                  clearSelection();
                   setSearchInput("");
                   setPage(1);
                 }}
@@ -381,6 +514,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
             <Select
               value={roleFilter === "" ? ALL : roleFilter}
               onValueChange={(value) => {
+                clearSelection();
                 setRoleFilter(value === ALL ? "" : value);
                 setPage(1);
               }}
@@ -403,6 +537,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
             <Select
               value={statusFilter === "" ? ALL : statusFilter}
               onValueChange={(value) => {
+                clearSelection();
                 setStatusFilter(value === ALL ? "" : value);
                 setPage(1);
               }}
@@ -423,6 +558,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
               variant="ghost"
               size="sm"
               onClick={() => {
+                clearSelection();
                 setSearchInput("");
                 setRoleFilter("");
                 setStatusFilter("");
@@ -449,11 +585,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
 
       <Card className="overflow-hidden">
         {usersQuery.isPending && !data ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 6 }).map((_, index) => (
-              <Skeleton key={index} className="h-10 w-full" />
-            ))}
-          </div>
+          <TableSkeleton rows={6} columns={6} />
         ) : rows.length === 0 ? (
           <EmptyState
             title="No users found"
@@ -467,10 +599,40 @@ export function UsersManagement({ actor }: { actor: Actor }) {
           />
         ) : (
           <div className={cn("transition-opacity", usersQuery.isFetching && "opacity-60")}>
+            <BulkActionBar selectedCount={selectedCount} onClear={clearSelection}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void applyBulkStatus(true)}
+                disabled={bulkPending}
+              >
+                <UserCheck />
+                Activate
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => void applyBulkStatus(false)}
+                disabled={bulkPending}
+              >
+                <UserX />
+                Deactivate
+              </Button>
+            </BulkActionBar>
             <Table>
               <TableHeader>
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id} className="hover:bg-transparent">
+                    <TableHead className="w-10 pr-0">
+                      <SelectCheckbox
+                        checked={allPageSelected}
+                        indeterminate={!allPageSelected && somePageSelected}
+                        onChange={(checked) => togglePage(pageIds, checked)}
+                        label="Select all users on this page"
+                      />
+                    </TableHead>
                     {headerGroup.headers.map((header) => {
                       const id = header.column.id;
                       const label =
@@ -482,7 +644,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
                       return (
                         <TableHead
                           key={header.id}
-                          className="text-left"
+                          className={cn("text-left", USER_COLUMN_VISIBILITY[id])}
                           aria-sort={active ? (sortOrder === "asc" ? "ascending" : "descending") : sortable ? "none" : undefined}
                         >
                           {sortable ? (
@@ -515,15 +677,31 @@ export function UsersManagement({ actor }: { actor: Actor }) {
                 ))}
               </TableHeader>
               <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={row.id}>
+                {rows.map((row) => {
+                  const selected = selectedIds.has(row.original.id);
+                  return (
+                  <TableRow key={row.id} data-state={selected ? "selected" : undefined}>
+                    <TableCell className="w-10 pr-0">
+                      <SelectCheckbox
+                        checked={selected}
+                        onChange={(checked) => toggleRow(row.original.id, checked)}
+                        label={`Select ${row.original.name}`}
+                      />
+                    </TableCell>
                     {row.getAllCells().map((cell) => (
-                      <TableCell key={cell.id} className={cell.column.id === "actions" ? "w-12 text-right" : undefined}>
+                      <TableCell
+                        key={cell.id}
+                        className={cn(
+                          cell.column.id === "actions" && "w-12 text-right",
+                          USER_COLUMN_VISIBILITY[cell.column.id],
+                        )}
+                      >
                         <table.FlexRender cell={cell} />
                       </TableCell>
                     ))}
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
             <PaginationBar
@@ -531,8 +709,9 @@ export function UsersManagement({ actor }: { actor: Actor }) {
               pageSize={pageSize}
               total={data?.total ?? 0}
               totalPages={data?.totalPages ?? 1}
-              onPageChange={setPage}
+              onPageChange={changePage}
               onPageSizeChange={(next) => {
+                clearSelection();
                 setPageSize(next);
                 setPage(1);
               }}
@@ -585,7 +764,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
                 }
               >
                 <SelectTrigger id="invite-role">
-                  <SelectValue />
+                  <SelectValue placeholder="Select a role" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="EMPLOYEE">Employee — QC operator</SelectItem>
@@ -639,6 +818,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
               <Input
                 id="edit-name"
                 value={editForm.name}
+                placeholder="e.g. Rina Wijaya"
                 onChange={(event) => setEditForm((form) => ({ ...form, name: event.target.value }))}
               />
             </div>
@@ -650,7 +830,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
                 disabled={isSelfEdit}
               >
                 <SelectTrigger id="edit-role" disabled={isSelfEdit}>
-                  <SelectValue />
+                  <SelectValue placeholder="Select a role" />
                 </SelectTrigger>
                 <SelectContent>
                   {ROLES.map((role) => (
@@ -695,6 +875,54 @@ export function UsersManagement({ actor }: { actor: Actor }) {
             </Button>
             <Button type="button" onClick={() => void submitEdit()} disabled={editPending}>
               {editPending ? "Saving…" : "Save changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* DELETE DIALOG */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (deletePending) return;
+          if (!open) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {deleteTarget?.name ?? "user"}?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget?.email ?? ""} · This permanently removes the account and frees the email address
+              for a new invitation. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            {deleteError ? (
+              <Alert variant="error">
+                <span>{deleteError}</span>
+              </Alert>
+            ) : (
+              <p className="text-sm leading-relaxed text-ink-soft">
+                You cannot delete your own account or the last Super Admin. Users who have QC records or
+                audit history cannot be deleted; deactivate those accounts instead.
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)} disabled={deletePending}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void confirmDelete()}
+              disabled={deletePending}
+            >
+              <Trash2 />
+              {deletePending ? "Deleting…" : "Delete user"}
             </Button>
           </DialogFooter>
         </DialogContent>

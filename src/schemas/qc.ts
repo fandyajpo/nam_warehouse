@@ -54,11 +54,9 @@ export const receivingRecordInputSchema = z
     totalReceived: quantitySchema,
     receivedBy: z.string().trim().min(2, "Received by is required.").max(150),
     qcBy: z
-      .string()
-      .trim()
-      .min(1)
+      .union([z.string().trim(), z.null()])
       .optional()
-      .transform((value) => (value && value.length > 0 ? value : undefined)),
+      .transform((value) => (typeof value === "string" && value.length > 0 ? value : value === null || value === "" ? null : undefined)),
     notes: optionalTrimmed(2000),
     summary: quantitySummaryInputSchema,
     checks: z.array(qcCheckInputSchema).max(PARAMETER_KEYS.length).default([]),
@@ -83,6 +81,21 @@ export type ReceivingRecordParsed = z.output<typeof receivingRecordInputSchema>;
 
 export const reopenRecordSchema = z.object({
   reason: z.string().trim().min(5, "Give a short reason for reopening.").max(500),
+});
+
+export const deleteRecordsSchema = z.object({
+  ids: z.array(z.string().trim().min(1)).min(1, "Select at least one record.").max(200, "Select 200 records or fewer."),
+});
+
+export const csvImportSchema = z.object({
+  csv: z
+    .string()
+    .min(1, "Choose a CSV file or paste CSV text.")
+    .max(300_000, "The CSV file is too large. Split it into smaller files."),
+});
+
+export const rollbackRecordSchema = z.object({
+  auditId: z.string().trim().min(1, "Choose a history entry to restore."),
 });
 
 export const RECORD_SORT_FIELDS = [

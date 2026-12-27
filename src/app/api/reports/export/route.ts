@@ -12,6 +12,7 @@ import { renderReportPdf } from "@/features/reports/server/pdf-export";
 export const runtime = "nodejs";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const MAX_SELECTED_IDS = 200;
 
 export async function GET(request: Request): Promise<Response> {
   try {
@@ -23,15 +24,30 @@ export async function GET(request: Request): Promise<Response> {
     if (format !== "xlsx" && format !== "pdf") {
       throw badRequest("Choose an export format: xlsx or pdf.", "INVALID_FORMAT");
     }
-    const { format: _format, ...filterParams } = params;
+    const { format: _format, ids: rawIds, ...filterParams } = params;
     void _format;
 
+    let ids: string[] | undefined;
+    if (rawIds) {
+      const list = rawIds
+        .split(",")
+        .map((value) => value.trim())
+        .filter((value) => value.length > 0);
+      if (list.length > MAX_SELECTED_IDS) {
+        throw badRequest(`Select ${MAX_SELECTED_IDS} records or fewer to export.`, "TOO_MANY_RECORDS");
+      }
+      ids = list;
+    }
+
     const service = createReportService({ db: getDb() });
-    // Administrators export any report type. Employees can export only the
-    // records visible to them, through the scoped records report.
-    const report = isAdminRole(actor.role)
-      ? await service.buildReport(actor, filterParams)
-      : await service.buildRecordsReport(actor, filterParams);
+    // Selected records always export as the records report. Without a
+    // selection, administrators export any report type by the current
+    // filters, and employees export only the records visible to them.
+    const report = ids && ids.length > 0
+      ? await service.buildRecordsReport(actor, filterParams, { ids })
+      : isAdminRole(actor.role)
+        ? await service.buildReport(actor, filterParams)
+        : await service.buildRecordsReport(actor, filterParams);
 
     const bytes =
       format === "xlsx" ? await renderReportExcel(report) : await renderReportPdf(report);

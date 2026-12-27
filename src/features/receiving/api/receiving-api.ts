@@ -29,3 +29,29 @@ export function reopenReceivingRecord(input: {
     reason: input.reason,
   });
 }
+
+export function deleteReceivingRecords(ids: string[]): Promise<{ deleted: number }> {
+  return apiPost<{ deleted: number }>("/api/receiving/bulk-delete", { ids });
+}
+
+export interface ImportReceivingRecordsResult {
+  total: number;
+  created: number;
+  skipped: number;
+  failed: number;
+  errors: Array<{ line: number; message: string }>;
+  skippedRows: Array<{ line: number; message: string }>;
+}
+
+export function importReceivingRecords(csv: string): Promise<ImportReceivingRecordsResult> {
+  return apiPost<ImportReceivingRecordsResult>("/api/receiving/import", { csv });
+}
+
+export function rollbackReceivingRecord(input: {
+  id: string;
+  auditId: string;
+}): Promise<ReceivingRecordDetail> {
+  return apiPost<ReceivingRecordDetail>(`/api/receiving/${input.id}/rollback`, {
+    auditId: input.auditId,
+  });
+}

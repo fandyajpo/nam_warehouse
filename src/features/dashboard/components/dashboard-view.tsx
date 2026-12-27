@@ -15,10 +15,11 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { DecisionBadge, StatusBadge } from "@/components/shared/status-badges";
 import { EmptyState } from "@/components/shared/empty-state";
-import { Alert } from "@/components/ui/alert";
+import { ErrorState } from "@/components/shared/error-state";
+import { TableSkeleton } from "@/components/shared/table-skeleton";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -36,13 +37,13 @@ import {
   EmployeeActivityChart,
   MonthlyTrendsChart,
 } from "./charts";
+import { FirstRunTips } from "./first-run-tips";
 
 const ALL = "__all__";
 
 const CARD_LABEL_CLASS = "text-[10px] font-bold uppercase tracking-[0.08em] text-ink-soft";
 
-const RECENT_TABLE_CONTAINER_CLASS =
-  "hidden lg:block [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-paper [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-line-strong";
+const RECENT_TABLE_CONTAINER_CLASS = "scrollbar-none hidden lg:block";
 
 interface FilterState {
   dateFrom: string;
@@ -90,22 +91,27 @@ function KpiCard({
   hint?: string;
   accent?: "pass" | "rework" | "reject" | "neutral";
 }) {
-  const strip =
+  const tone =
     accent === "pass"
-      ? "bg-pass"
+      ? { strip: "bg-pass", card: "border-pass/25 bg-pass-soft/60", value: "text-pass" }
       : accent === "rework"
-        ? "bg-rework"
+        ? { strip: "bg-rework", card: "border-rework/25 bg-rework-soft/60", value: "text-rework" }
         : accent === "reject"
-          ? "bg-reject"
-          : "bg-ink";
+          ? { strip: "bg-reject", card: "border-reject/25 bg-reject-soft/60", value: "text-reject" }
+          : { strip: "bg-accent", card: "border-accent/20 bg-accent-soft/40", value: "text-ink" };
   return (
-    <div className="relative overflow-hidden rounded-card border border-line bg-white p-3.5 shadow-hard-sm">
-      <span className={cn("absolute inset-y-0 left-0 w-1", strip)} aria-hidden />
-      <p className="text-[10px] font-bold uppercase tracking-[0.11em] text-muted">{label}</p>
-      <p className="tabular mt-2 font-serif text-[27px] font-semibold leading-none text-ink">
+    <div
+      className={cn(
+        "animate-fade-up relative overflow-hidden rounded-card border p-4 shadow-hard-sm transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-hard",
+        tone.card,
+      )}
+    >
+      <span className={cn("absolute inset-y-0 left-0 w-1.5", tone.strip)} aria-hidden />
+      <p className="pl-1 text-[11px] font-bold uppercase tracking-[0.09em] text-ink-soft">{label}</p>
+      <p className={cn("tabular mt-2 pl-1 font-serif text-[28px] font-semibold leading-none", tone.value)}>
         {value}
       </p>
-      {hint ? <p className="mt-1.5 text-[11px] text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-2 pl-1 text-xs text-muted">{hint}</p> : null}
     </div>
   );
 }
@@ -178,7 +184,7 @@ export function DashboardView({ actor }: { actor: Actor }) {
   const hasActiveFilters = Object.values(filter).some((value) => value !== "");
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-7">
       <PageHeader
         eyebrow={isAdmin ? "Operations overview" : "Personal QC overview"}
         title="Dashboard"
@@ -207,6 +213,8 @@ export function DashboardView({ actor }: { actor: Actor }) {
         }
       />
 
+      <FirstRunTips role={actor.role} />
+
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <button
@@ -218,7 +226,7 @@ export function DashboardView({ actor }: { actor: Actor }) {
             <Filter className="size-3.5" />
             Filters
             {hasActiveFilters ? (
-              <span className="rounded-[3px] bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent-strong">
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] text-accent-strong">
                 active
               </span>
             ) : null}
@@ -234,7 +242,7 @@ export function DashboardView({ actor }: { actor: Actor }) {
                 key={preset.label}
                 type="button"
                 onClick={() => applyPreset(preset.days)}
-                className="rounded-[3px] border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
+                className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-ink-soft shadow-hard-sm transition-[border-color,color,transform] duration-150 hover:border-ink hover:text-ink active:scale-[0.96]"
               >
                 {preset.label}
               </button>
@@ -252,22 +260,20 @@ export function DashboardView({ actor }: { actor: Actor }) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
                 <Label htmlFor="dash-from">Receiving date from</Label>
-                <Input
+                <DateInput
                   id="dash-from"
-                  type="date"
                   value={filter.dateFrom}
                   max={filter.dateTo || undefined}
-                  onChange={(event) => update("dateFrom", event.target.value)}
+                  onChange={(value) => update("dateFrom", value)}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="dash-to">Receiving date to</Label>
-                <Input
+                <DateInput
                   id="dash-to"
-                  type="date"
                   value={filter.dateTo}
                   min={filter.dateFrom || undefined}
-                  onChange={(event) => update("dateTo", event.target.value)}
+                  onChange={(value) => update("dateTo", value)}
                 />
               </div>
               {isAdmin ? (
@@ -337,21 +343,36 @@ export function DashboardView({ actor }: { actor: Actor }) {
       </Card>
 
       {dashboardQuery.isError ? (
-        <Alert variant="error">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{getApiErrorMessage(dashboardQuery.error)}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => void dashboardQuery.refetch()}>
-              Retry
-            </Button>
-          </div>
-        </Alert>
+        <ErrorState
+          title="Could not load the dashboard"
+          message={getApiErrorMessage(dashboardQuery.error)}
+          onRetry={() => void dashboardQuery.refetch()}
+          retrying={dashboardQuery.isFetching}
+        />
       ) : null}
 
       {!kpis && dashboardQuery.isPending ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <Skeleton key={index} className="h-[104px]" />
-          ))}
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <Skeleton key={index} className="h-[104px] rounded-card" />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+            <Card className="xl:col-span-2">
+              <CardContent className="p-5">
+                <Skeleton className="h-[250px] w-full" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-5">
+                <Skeleton className="h-[250px] w-full" />
+              </CardContent>
+            </Card>
+          </div>
+          <Card className="overflow-hidden">
+            <TableSkeleton rows={5} columns={isAdmin ? 8 : 7} />
+          </Card>
         </div>
       ) : kpis ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -377,8 +398,8 @@ export function DashboardView({ actor }: { actor: Actor }) {
       ) : null}
 
       {data ? (
-        <>
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <div className={cn("space-y-5", dashboardQuery.isFetching && "opacity-70 transition-opacity")}>
+          <div className="animate-fade-up grid grid-cols-1 gap-4 xl:grid-cols-3">
             <Card className="xl:col-span-2">
               <CardHeader>
                 <CardTitle>Daily QC activity</CardTitle>
@@ -477,7 +498,7 @@ export function DashboardView({ actor }: { actor: Actor }) {
                           {isAdmin ? (
                             <div>
                               <dt className={CARD_LABEL_CLASS}>QC By</dt>
-                              <dd className="mt-0.5 text-xs text-ink">{record.qcBy.name}</dd>
+                              <dd className="mt-0.5 text-xs text-ink">{record.qcBy?.name ?? "Unassigned"}</dd>
                             </div>
                           ) : null}
                           <div>
@@ -536,7 +557,9 @@ export function DashboardView({ actor }: { actor: Actor }) {
                           <span className="block font-medium text-ink">{record.supplier}</span>
                           <span className="block text-xs text-muted">{record.product}</span>
                         </TableCell>
-                        {isAdmin ? <TableCell className="whitespace-nowrap">{record.qcBy.name}</TableCell> : null}
+                        {isAdmin ? (
+                          <TableCell className="whitespace-nowrap">{record.qcBy?.name ?? "—"}</TableCell>
+                        ) : null}
                         <TableCell className="tabular text-right">{formatNumber(record.totalReceived)}</TableCell>
                         <TableCell className="tabular whitespace-nowrap text-right text-xs">
                           <span className="text-pass">{record.passQuantity}</span> /{" "}
@@ -556,7 +579,7 @@ export function DashboardView({ actor }: { actor: Actor }) {
               </>
             )}
           </Card>
-        </>
+        </div>
       ) : null}
     </div>
   );

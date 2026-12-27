@@ -15,7 +15,9 @@ const VERSION = "v1";
 const STATIC_CACHE = `qcms-static-${VERSION}`;
 const ASSET_CACHE = `qcms-assets-${VERSION}`;
 const OFFLINE_URL = "/offline.html";
-const ASSET_CACHE_LIMIT = 100;
+// One production build has about 80 hashed files. This leaves room for the
+// next build while old entries are trimmed oldest-first.
+const ASSET_CACHE_LIMIT = 160;
 
 const PRECACHE_URLS = [
   OFFLINE_URL,
@@ -82,7 +84,8 @@ async function cacheFirst(request) {
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
-  if (response && response.ok) {
+  // Cache only complete, same-origin 200 responses. Never cache redirects.
+  if (response && response.ok && !response.redirected && response.type === "basic") {
     await cache.put(request, response.clone());
     trimAssetCache(cache).catch(() => undefined);
   }

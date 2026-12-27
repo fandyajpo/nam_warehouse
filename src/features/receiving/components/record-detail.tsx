@@ -14,16 +14,22 @@ import {
   Printer,
   RotateCcw,
   Send,
+  Trash2,
+  Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Actor } from "@/types/domain";
-import { FINAL_DECISION_META } from "@/features/qc/constants";
+import { FINAL_DECISION_META, RECORD_STATUS_META } from "@/features/qc/constants";
 import type { InspectionParameter } from "@/features/qc/constants";
 import { getDecisionQuantityError, quantityTotal } from "@/features/qc/rules";
+import { canDeleteRecords, canRollbackRecords } from "@/lib/permissions";
 import type { ReceivingRecordDetail } from "@/features/qc/server/qc-service";
 import type { AuditLogEntry } from "@/features/audit/server/audit-service";
 import { useReopenRecord } from "@/features/receiving/hooks/use-reopen-record";
 import { useSubmitRecord } from "@/features/receiving/hooks/use-submit-record";
+import { useRollbackRecord } from "@/features/receiving/hooks/use-rollback-record";
+import { useDeleteRecords } from "@/features/receiving/hooks/use-delete-records";
+import { DeleteRecordsDialog } from "./delete-records-dialog";
 import { getApiErrorMessage, getValidationIssues, type QcIssue } from "@/lib/api/client";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -50,7 +56,123 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "qc.updated": "Record edited",
   "qc.submitted": "Record submitted",
   "qc.reopened": "Record reopened",
+  "qc.rolled_back": "Record rolled back",
+  "qc.deleted": "Record deleted",
 };
+
+const SNAPSHOT_FIELD_LABELS: Array<[string, string]> = [
+  ["status", "Status"],
+  ["receivingDate", "Receiving date"],
+  ["supplier", "Supplier / production"],
+  ["product", "Product"],
+  ["collection", "Collection"],
+  ["totalReceived", "Total received"],
+  ["receivedBy", "Received by"],
+  ["qcBy", "QC by"],
+  ["finalDecision", "Final decision"],
+  ["notes", "Notes"],
+  ["summary", "Quantities"],
+  ["checks", "Inspection results"],
+];
+
+interface HistoryChange {
+  label: string;
+  before: string;
+  after: string;
+}
+
+function formatSnapshotValue(
+  key: string,
+  value: unknown,
+  userNames: Map<string, string>,
+): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (key === "status" && typeof value === "string") {
+    const meta = RECORD_STATUS_META[value as keyof typeof RECORD_STATUS_META];
+    return meta ? meta.label : value;
+  }
+  if (key === "finalDecision" && typeof value === "string") {
+    const meta = FINAL_DECISION_META[value as keyof typeof FINAL_DECISION_META];
+    return meta ? meta.label : value;
+  }
+  if (key === "qcBy" && typeof value === "string") {
+    return userNames.get(value) ?? "Unknown user";
+  }
+  if (key === "summary" && typeof value === "object" && value !== null) {
+    const summary = value as Record<string, unknown>;
+    return `PASS ${formatNumber(Number(summary.passQuantity ?? 0))} · REWORK ${formatNumber(
+      Number(summary.reworkQuantity ?? 0),
+    )} · REJECT ${formatNumber(Number(summary.rejectQuantity ?? 0))}`;
+  }
+  return String(value);
+}
+
+function checkResultText(item: unknown): string {
+  if (!item || typeof item !== "object") return "Not inspected";
+  const check = item as Record<string, unknown>;
+  const result = typeof check.result === "string" ? check.result : "";
+  const note = typeof check.notes === "string" && check.notes.length > 0 ? ` — ${check.notes}` : "";
+  return `${result}${note}`;
+}
+
+function snapshotChanges(
+  previous: Record<string, unknown>,
+  next: Record<string, unknown>,
+  parameterLabels: Map<string, string>,
+  userNames: Map<string, string>,
+): HistoryChange[] {
+  const changes: HistoryChange[] = [];
+  for (const [key, label] of SNAPSHOT_FIELD_LABELS) {
+    // Only compare fields the older snapshot stored, so summary-only entries
+    // (like a submit) do not list every field as changed.
+    if (!(key in previous)) continue;
+    if (key === "checks") {
+      // Compare each inspection parameter on its own so only changed items show.
+      const beforeChecks = Array.isArray(previous.checks) ? previous.checks : [];
+      const afterChecks = Array.isArray(next.checks) ? next.checks : [];
+      const keys: string[] = [];
+      for (const item of [...beforeChecks, ...afterChecks]) {
+        if (item && typeof item === "object") {
+          const parameterKey = (item as Record<string, unknown>).parameterKey;
+          if (typeof parameterKey === "string" && !keys.includes(parameterKey)) keys.push(parameterKey);
+        }
+      }
+      for (const parameterKey of keys) {
+        const beforeItem = beforeChecks.find(
+          (item) => (item as Record<string, unknown> | null)?.parameterKey === parameterKey,
+        );
+        const afterItem = afterChecks.find(
+          (item) => (item as Record<string, unknown> | null)?.parameterKey === parameterKey,
+        );
+        const before = checkResultText(beforeItem);
+        const after = checkResultText(afterItem);
+        if (before !== after) {
+          changes.push({
+            label: `Inspection — ${parameterLabels.get(parameterKey) ?? parameterKey}`,
+            before,
+            after,
+          });
+        }
+      }
+      continue;
+    }
+    const before = formatSnapshotValue(key, previous[key], userNames);
+    const after = formatSnapshotValue(key, next[key], userNames);
+    if (before !== after) changes.push({ label, before, after });
+  }
+  return changes;
+}
+
+/** Old snapshot that holds a full editable record version, if any. */
+function restorableSnapshot(value: unknown): Record<string, unknown> | null {
+  const snapshot = readingObject(value);
+  if (!snapshot) return null;
+  if (typeof snapshot.receivingDate !== "string") return null;
+  if (typeof snapshot.totalReceived !== "number") return null;
+  if (!readingObject(snapshot.summary)) return null;
+  if (!Array.isArray(snapshot.checks)) return null;
+  return snapshot;
+}
 
 function readingObject(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -107,8 +229,16 @@ export function RecordDetail({
   const router = useRouter();
   const submitRecord = useSubmitRecord();
   const reopenRecord = useReopenRecord();
+  const rollbackRecord = useRollbackRecord();
+  const deleteRecords = useDeleteRecords();
   const submitting = submitRecord.isPending;
   const reopening = reopenRecord.isPending;
+  const canDelete = canDeleteRecords(actor.role);
+  const canRollback = canRollbackRecords(actor.role);
+  const parameterLabels = new Map(parameters.map((parameter) => [parameter.key, parameter.label]));
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [rollbackTarget, setRollbackTarget] = useState<AuditLogEntry | null>(null);
+  const [rollbackError, setRollbackError] = useState<string | null>(null);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [submitIssues, setSubmitIssues] = useState<QcIssue[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -122,7 +252,6 @@ export function RecordDetail({
   const decisionError = record.finalDecision
     ? getDecisionQuantityError(record.finalDecision, record.totalReceived, record.summary)
     : "No final decision has been selected.";
-  const isAdmin = actor.role === "ADMIN" || actor.role === "SUPER_ADMIN";
 
   async function confirmSubmit() {
     setSubmitIssues([]);
@@ -135,6 +264,31 @@ export function RecordDetail({
     } catch (error) {
       setSubmitIssues(getValidationIssues(error));
       setSubmitError(getApiErrorMessage(error));
+    }
+  }
+
+  async function confirmRollback() {
+    if (!rollbackTarget) return;
+    setRollbackError(null);
+    try {
+      await rollbackRecord.mutateAsync({ id: record.id, auditId: rollbackTarget.id });
+      toast.success(`Record ${record.receivingNumber} was rolled back to the earlier version.`);
+      setRollbackTarget(null);
+      router.refresh();
+    } catch (error) {
+      setRollbackError(getApiErrorMessage(error));
+    }
+  }
+
+  async function confirmDelete() {
+    try {
+      await deleteRecords.mutateAsync([record.id]);
+      toast.success(`Record ${record.receivingNumber} deleted.`);
+      setDeleteOpen(false);
+      router.push("/receiving");
+      router.refresh();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
     }
   }
 
@@ -172,6 +326,17 @@ export function RecordDetail({
           description={`${record.supplier} · ${record.product}${record.collection ? ` · ${record.collection}` : ""} · Received ${formatDate(record.receivingDate)}`}
           actions={
             <>
+              {canDelete ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="text-reject hover:border-reject/40 hover:bg-reject-soft"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 />
+                  Delete
+                </Button>
+              ) : null}
               <Button asChild variant="outline">
                 <Link href={`/receiving/${record.id}/print`}>
                   <Printer />
@@ -222,7 +387,7 @@ export function RecordDetail({
         <DecisionBadge decision={record.finalDecision} />
         {record.status === "SUBMITTED" ? (
           <span className="text-xs text-muted">
-            Read-only. {isAdmin ? "Reopen it to make corrections." : "Ask an administrator to reopen it for corrections."}
+            Submitted. You can still edit the fields and inspection results at any time.
           </span>
         ) : null}
         {record.status === "REOPENED" ? (
@@ -271,14 +436,18 @@ export function RecordDetail({
             </InfoItem>
             <InfoItem label="Received by">{record.receivedBy}</InfoItem>
             <InfoItem label="QC by">
-              <span className="inline-flex items-center gap-1.5">
-                {record.qcBy.name}
-                {record.qcBy.id === actor.id ? (
-                  <Badge tone="accent" className="normal-case tracking-normal">
-                    You
-                  </Badge>
-                ) : null}
-              </span>
+              {record.qcBy ? (
+                <span className="inline-flex items-center gap-1.5">
+                  {record.qcBy.name}
+                  {record.qcBy.id === actor.id ? (
+                    <Badge tone="accent" className="normal-case tracking-normal">
+                      You
+                    </Badge>
+                  ) : null}
+                </span>
+              ) : (
+                <span className="text-muted">Unassigned</span>
+              )}
             </InfoItem>
             <InfoItem label="Created by">
               <span className="inline-flex items-center gap-1.5">
@@ -457,7 +626,8 @@ export function RecordDetail({
               Record history
             </CardTitle>
             <CardDescription>
-              Every change and status update for this record. Only administrators can see this list.
+              What changed, when it changed, and who changed it. Administrators can roll back to an earlier
+              version. Only administrators can see this list.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -465,25 +635,77 @@ export function RecordDetail({
               <p className="text-sm text-muted">No changes recorded yet.</p>
             ) : (
               <ol className="space-y-3">
-                {history.map((entry) => (
-                  <li key={entry.id} className="flex gap-3">
-                    <span className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full border border-line bg-paper">
-                      <Clock className="size-3 text-muted" />
-                    </span>
-                    <div className="min-w-0 flex-1 border-b border-line pb-3 last:border-0 last:pb-0">
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <p className="text-[13px] font-semibold text-ink">
-                          {AUDIT_ACTION_LABELS[entry.action] ?? entry.action}
-                        </p>
-                        <span className="text-xs text-muted">by {entry.actorName}</span>
-                        <span className="tabular text-[11px] text-muted">· {formatDateTime(entry.createdAt)}</span>
+                {history.map((entry) => {
+                  const previous = readingObject(entry.oldValue);
+                  const next = readingObject(entry.newValue) ?? {};
+                  const userNames = new Map<string, string>(Object.entries(entry.userNames ?? {}));
+                  if (record.createdBy) userNames.set(record.createdBy.id, record.createdBy.name);
+                  if (record.qcBy) userNames.set(record.qcBy.id, record.qcBy.name);
+                  const changes =
+                    previous && entry.action !== "qc.created" && entry.action !== "qc.deleted"
+                      ? snapshotChanges(previous, next, parameterLabels, userNames)
+                      : [];
+                  const reason = entry.action === "qc.reopened" && typeof next.reason === "string" ? next.reason : null;
+                  const canRestore = canRollback && restorableSnapshot(entry.oldValue) !== null;
+                  const detail = !reason && changes.length === 0 ? auditDetail(entry) : null;
+                  return (
+                    <li key={entry.id} className="flex gap-3">
+                      <span className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full border border-line bg-paper">
+                        <Clock className="size-3 text-muted" />
+                      </span>
+                      <div className="min-w-0 flex-1 border-b border-line pb-3 last:border-0 last:pb-0">
+                        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                              <p className="text-[13px] font-semibold text-ink">
+                                {AUDIT_ACTION_LABELS[entry.action] ?? entry.action}
+                              </p>
+                              <span className="text-xs text-muted">by {entry.actorName}</span>
+                            </div>
+                            <p className="tabular text-[11px] text-muted">
+                              {formatDateTime(entry.createdAt)}
+                            </p>
+                          </div>
+                          {canRestore ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setRollbackError(null);
+                                setRollbackTarget(entry);
+                              }}
+                              disabled={rollbackRecord.isPending}
+                            >
+                              <Undo2 />
+                              Rollback
+                            </Button>
+                          ) : null}
+                        </div>
+                        {reason ? (
+                          <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">Reason: {reason}</p>
+                        ) : null}
+                        {detail ? (
+                          <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">{detail}</p>
+                        ) : null}
+                        {changes.length > 0 ? (
+                          <ul className="mt-2 space-y-1.5 rounded-[8px] border border-line bg-paper-2/60 p-2.5">
+                            {changes.map((change) => (
+                              <li key={change.label} className="text-[13px] leading-snug">
+                                <span className="font-semibold text-ink">{change.label}:</span>{" "}
+                                <span className="text-muted line-through decoration-reject/50">{change.before}</span>
+                                <span className="mx-1.5 text-muted" aria-hidden>
+                                  →
+                                </span>
+                                <span className="font-medium text-accent-strong">{change.after}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </div>
-                      {auditDetail(entry) ? (
-                        <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">{auditDetail(entry)}</p>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ol>
             )}
           </CardContent>
@@ -580,6 +802,64 @@ export function RecordDetail({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Rollback dialog */}
+      <Dialog
+        open={Boolean(rollbackTarget)}
+        onOpenChange={(open) => {
+          if (rollbackRecord.isPending) return;
+          if (!open) {
+            setRollbackTarget(null);
+            setRollbackError(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rollback {record.receivingNumber}</DialogTitle>
+            <DialogDescription>
+              {rollbackTarget
+                ? `Restore the record to the version saved before the change by ${rollbackTarget.actorName} on ${formatDateTime(rollbackTarget.createdAt)}?`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            {rollbackError ? (
+              <Alert variant="error">
+                <span>{rollbackError}</span>
+              </Alert>
+            ) : null}
+            <p className="text-sm leading-relaxed text-ink-soft">
+              The record fields, quantities, and inspection results go back to the earlier values. The record
+              status stays the same. This rollback is added to the record history.
+            </p>
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRollbackTarget(null)}
+              disabled={rollbackRecord.isPending}
+            >
+              Cancel
+            </Button>
+            <Button type="button" onClick={() => void confirmRollback()} disabled={rollbackRecord.isPending}>
+              <Undo2 />
+              {rollbackRecord.isPending ? "Rolling back…" : "Rollback record"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <DeleteRecordsDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={`Delete ${record.receivingNumber}?`}
+        description="This removes the record and its inspection results. This action cannot be undone."
+        confirmLabel="Delete record"
+        pending={deleteRecords.isPending}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }

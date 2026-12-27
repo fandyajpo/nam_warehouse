@@ -106,6 +106,10 @@ export function apiPut<T>(url: string, body: unknown): Promise<T> {
   return apiRequest<T>(url, { method: "PUT", body: JSON.stringify(body) });
 }
 
+export function apiDelete<T>(url: string): Promise<T> {
+  return apiRequest<T>(url, { method: "DELETE" });
+}
+
 export function getApiErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message;
   if (error instanceof Error && error.message.length > 0) return error.message;

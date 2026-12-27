@@ -125,13 +125,13 @@ export function createDashboardService({ db }: { db: Database }) {
         })
         .from(receivingRecords)
         .innerJoin(qcQuantitySummary, eq(qcQuantitySummary.receivingId, receivingRecords.id))
-        .innerJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
+        .leftJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
         .where(where)
         .groupBy(qcUser.id, qcUser.name)
         .orderBy(desc(count()));
       employeeActivity = rows.map((row) => ({
-        id: row.id,
-        name: row.name,
+        id: row.id ?? "unassigned",
+        name: row.name ?? "Unassigned",
         records: num(row.records),
         totalReceived: num(row.totalReceived),
         pass: num(row.pass),

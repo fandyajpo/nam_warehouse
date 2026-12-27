@@ -15,6 +15,13 @@
       "when": 1797855971217,
       "tag": "0001_elite_layla_miller",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798278065529,
+      "tag": "0002_military_anthem",
+      "breakpoints": true
     }
   ]
 }

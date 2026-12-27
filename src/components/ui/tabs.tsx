@@ -10,7 +10,7 @@ function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimi
   return (
     <TabsPrimitive.List
       className={cn(
-        "inline-flex flex-wrap items-center gap-1 rounded-[5px] border border-line bg-white p-1",
+        "inline-flex flex-wrap items-center gap-1 rounded-[10px] border border-line bg-white p-1 shadow-hard-sm",
         className,
       )}
       {...props}
@@ -22,7 +22,7 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] px-3 py-1.5 text-[13px] font-semibold text-ink-soft transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/20 data-[state=active]:bg-ink data-[state=active]:text-paper",
+        "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 py-1.5 text-[13px] font-semibold text-ink-soft transition-[background-color,color,transform] duration-150 active:scale-[0.97] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/20 data-[state=active]:bg-accent data-[state=active]:text-white data-[state=active]:shadow-hard-sm",
         className,
       )}
       {...props}
@@ -33,7 +33,7 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
 function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
   return (
     <TabsPrimitive.Content
-      className={cn("mt-4 focus-visible:outline-none", className)}
+      className={cn("animate-fade-up mt-4 focus-visible:outline-none", className)}
       {...props}
     />
   );

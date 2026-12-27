@@ -271,7 +271,7 @@ describe("employee dashboard", () => {
     expect(data.employeeActivity).toEqual([]);
     expect(data.monthlyTrends).toEqual([]);
     expect(data.recentRecords).toHaveLength(3);
-    expect(data.recentRecords.every((record) => record.createdBy.id === employee1.id || record.qcBy.id === employee1.id)).toBe(true);
+    expect(data.recentRecords.every((record) => record.createdBy.id === employee1.id || record.qcBy?.id === employee1.id)).toBe(true);
     expect(data.recentRecords.some((record) => record.product === "Shoe")).toBe(false);
   });
 

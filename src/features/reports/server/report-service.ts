@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { format } from "date-fns";
@@ -52,8 +52,11 @@ const qcUser = alias(user, "report_qc_user");
 const creatorUser = alias(user, "report_creator_user");
 
 export function createReportService({ db }: { db: Database }) {
-  async function buildFilterSummary(filter: AnalyticsFilter): Promise<string[]> {
+  async function buildFilterSummary(filter: AnalyticsFilter, ids?: string[]): Promise<string[]> {
     const lines: string[] = [];
+    if (ids && ids.length > 0) {
+      lines.push(`Selected records: ${ids.length}`);
+    }
     if (filter.dateFrom || filter.dateTo) {
       lines.push(`Receiving date: ${filter.dateFrom ?? "start"} to ${filter.dateTo ?? "latest"}`);
     }
@@ -75,7 +78,12 @@ export function createReportService({ db }: { db: Database }) {
     return lines;
   }
 
-  async function buildReportForQuery(actor: Actor, query: ReportQuery): Promise<ReportResult> {
+  async function buildReportForQuery(
+    actor: Actor,
+    query: ReportQuery,
+    options?: { ids?: string[] },
+  ): Promise<ReportResult> {
+    const filterIds = options?.ids && options.ids.length > 0 ? [...new Set(options.ids)] : undefined;
     const filter: AnalyticsFilter = {
       ...(query.dateFrom ? { dateFrom: query.dateFrom } : {}),
       ...(query.dateTo ? { dateTo: query.dateTo } : {}),
@@ -87,10 +95,11 @@ export function createReportService({ db }: { db: Database }) {
       ...(query.finalDecision ? { finalDecision: query.finalDecision } : {}),
     };
     const conditions = recordFilterConditions(actor, filter);
+    if (filterIds) conditions.push(inArray(receivingRecords.id, filterIds));
     const where: SQL | undefined = conditions.length > 0 ? and(...conditions) : undefined;
 
     const totals = await aggregateRecordStats(db, where);
-    const filterSummary = await buildFilterSummary(filter);
+    const filterSummary = await buildFilterSummary(filter, filterIds);
     const generatedAt = new Date().toISOString();
 
     if (query.type === "employees") {
@@ -107,7 +116,7 @@ export function createReportService({ db }: { db: Database }) {
         })
         .from(receivingRecords)
         .innerJoin(qcQuantitySummary, eq(qcQuantitySummary.receivingId, receivingRecords.id))
-        .innerJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
+        .leftJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
         .where(where)
         .groupBy(qcUser.id, qcUser.name)
         .orderBy(desc(count()), asc(qcUser.name));
@@ -129,7 +138,7 @@ export function createReportService({ db }: { db: Database }) {
           const pass = num(row.pass);
           const reject = num(row.reject);
           return {
-            employee: row.name,
+            employee: row.name ?? "Unassigned",
             records: num(row.records),
             submitted: num(row.submitted),
             totalReceived,
@@ -289,7 +298,7 @@ export function createReportService({ db }: { db: Database }) {
       })
       .from(receivingRecords)
       .innerJoin(qcQuantitySummary, eq(qcQuantitySummary.receivingId, receivingRecords.id))
-      .innerJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
+      .leftJoin(qcUser, eq(qcUser.id, receivingRecords.qcBy))
       .innerJoin(creatorUser, eq(creatorUser.id, receivingRecords.createdBy))
       .where(where)
       .orderBy(desc(receivingRecords.receivingDate), desc(receivingRecords.createdAt))
@@ -350,7 +359,7 @@ export function createReportService({ db }: { db: Database }) {
         supplier: row.supplier,
         product: row.product,
         collection: row.collection ?? "—",
-        qcBy: row.qcByName,
+        qcBy: row.qcByName ?? "—",
         totalReceived: row.totalReceived,
         pass: row.passQuantity,
         rework: row.reworkQuantity,
@@ -389,10 +398,11 @@ export function createReportService({ db }: { db: Database }) {
   async function buildRecordsReport(
     actor: Actor,
     rawFilter: Record<string, unknown>,
+    options?: { ids?: string[] },
   ): Promise<ReportResult> {
     if (!actor.isActive) throw forbidden("Your account is inactive.");
     const filter = analyticsFilterSchema.parse(rawFilter);
-    return buildReportForQuery(actor, { ...filter, type: "records" });
+    return buildReportForQuery(actor, { ...filter, type: "records" }, options);
   }
 
   return { buildReport, buildRecordsReport };

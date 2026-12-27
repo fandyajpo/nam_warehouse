@@ -18,3 +18,15 @@ export async function PATCH(
     return jsonSuccess(result);
   });
 }
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  return handleApi(async () => {
+    const actor = await requireApiActor(["SUPER_ADMIN"]);
+    const { id } = await context.params;
+    const result = await createUserService({ db: getDb() }).deleteUser(actor, id);
+    return jsonSuccess(result);
+  });
+}

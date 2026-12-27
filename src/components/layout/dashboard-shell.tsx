@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion } from "motion/react";
@@ -29,6 +29,8 @@ import { ROLE_META } from "@/features/qc/constants";
 import type { Actor } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { RoleBadge } from "@/components/shared/status-badges";
+import { ConnectionStatusPill } from "@/components/shared/connection-status";
+import { HelpSheet } from "@/components/shared/help-sheet";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -132,7 +134,7 @@ function NavLinks({
 }) {
   const items = visibleNav(actor);
   return (
-    <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3" aria-label="Main navigation">
+    <nav className="scrollbar-none flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3" aria-label="Main navigation">
       {items.map((item) => {
         const active = isNavActive(pathname, item.href);
         const Icon = item.icon;
@@ -146,12 +148,12 @@ function NavLinks({
             className={cn(
               "group relative flex h-9 items-center gap-2.5 rounded-[4px] px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
               active
-                ? "bg-ink text-paper"
-                : "text-ink-soft hover:bg-paper-2 hover:text-ink",
+                ? "bg-accent text-white shadow-hard-sm"
+                : "text-ink-soft hover:bg-white hover:text-accent-strong",
               collapsed && "justify-center px-0",
             )}
           >
-            <Icon className={cn("size-4 shrink-0", active ? "text-paper" : "text-muted group-hover:text-ink")} />
+            <Icon className={cn("size-4 shrink-0", active ? "text-white" : "text-accent/70 group-hover:text-accent")} />
             {!collapsed ? <span className="truncate">{item.label}</span> : null}
           </Link>
         );
@@ -165,12 +167,12 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
     <Link
       href="/dashboard"
       className={cn(
-        "flex items-center gap-2.5 border-b border-ink px-4 py-4 focus-visible:outline-none",
+        "flex items-center gap-2.5 border-b border-line px-4 py-4 focus-visible:outline-none",
         collapsed && "justify-center px-2",
       )}
       aria-label="QCMS dashboard"
     >
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-[4px] bg-ink text-[13px] font-black tracking-tight text-paper">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-accent text-sm font-black tracking-tight text-white shadow-hard-sm">
         Q
       </span>
       {!collapsed ? (
@@ -218,7 +220,7 @@ function UserMenu({ actor }: { actor: Actor }) {
           className="flex items-center gap-2.5 rounded-[4px] border border-transparent px-1.5 py-1 text-left transition-colors hover:border-line hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
           aria-label="Open user menu"
         >
-          <span className="flex size-8 items-center justify-center rounded-full border border-ink bg-accent-soft text-[11px] font-bold text-accent-strong">
+          <span           className="flex size-8 items-center justify-center rounded-full border border-accent/30 bg-accent-soft text-[11px] font-bold text-accent-strong">
             {initials(actor.name)}
           </span>
           <span className="hidden min-w-0 flex-col sm:flex">
@@ -287,7 +289,29 @@ export function DashboardShell({ actor, children }: { actor: Actor; children: Re
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [headerHidden, setHeaderHidden] = useState(false);
+  const showHeaderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const crumbs = buildCrumbs(pathname);
+
+  useEffect(() => {
+    function handleScroll() {
+      if (window.scrollY <= 8) {
+        setHeaderHidden(false);
+        if (showHeaderTimer.current) clearTimeout(showHeaderTimer.current);
+        showHeaderTimer.current = null;
+        return;
+      }
+      setHeaderHidden(true);
+      if (showHeaderTimer.current) clearTimeout(showHeaderTimer.current);
+      showHeaderTimer.current = setTimeout(() => setHeaderHidden(false), 650);
+    }
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (showHeaderTimer.current) clearTimeout(showHeaderTimer.current);
+    };
+  }, []);
 
   return (
     <div className="flex min-h-dvh bg-paper">
@@ -296,7 +320,7 @@ export function DashboardShell({ actor, children }: { actor: Actor; children: Re
         initial={false}
         animate={{ width: collapsed ? 66 : 252 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-ink bg-paper lg:flex"
+        className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-paper-2 lg:flex"
       >
         <Brand collapsed={collapsed} />
         <NavLinks actor={actor} pathname={pathname} collapsed={collapsed} />
@@ -354,7 +378,12 @@ export function DashboardShell({ actor, children }: { actor: Actor; children: Re
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-3 border-b border-line bg-paper/92 px-3 backdrop-blur-sm sm:px-5">
+        <header
+          className={cn(
+            "sticky top-0 z-40 flex h-14 items-center justify-between gap-3 border-b border-line bg-white/92 px-3 backdrop-blur-sm transition-transform duration-300 ease-out will-change-transform sm:px-5",
+            headerHidden && "-translate-y-full",
+          )}
+        >
           <div className="flex min-w-0 items-center gap-2">
             <Button
               type="button"
@@ -393,6 +422,8 @@ export function DashboardShell({ actor, children }: { actor: Actor; children: Re
             </nav>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <HelpSheet role={actor.role} />
+            <ConnectionStatusPill />
             <Button asChild size="sm" className="hidden sm:inline-flex">
               <Link href="/receiving/new">
                 <FilePlus2 />
@@ -408,7 +439,7 @@ export function DashboardShell({ actor, children }: { actor: Actor; children: Re
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="mx-auto w-full max-w-[1460px] flex-1 px-3 py-5 sm:px-6 lg:px-8 lg:py-7"
+          className="mx-auto w-full max-w-[1460px] flex-1 px-4 py-7 sm:px-8 lg:px-12 lg:py-10"
           id="main-content"
         >
           {children}

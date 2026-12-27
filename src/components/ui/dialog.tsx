@@ -2,11 +2,29 @@
 
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const Dialog = DialogPrimitive.Root;
+const DialogOpenContext = React.createContext(false);
+
+function Dialog({ open, defaultOpen, onOpenChange, ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  const [internalOpen, setInternalOpen] = React.useState(defaultOpen ?? false);
+  const isOpen = open ?? internalOpen;
+  return (
+    <DialogOpenContext.Provider value={isOpen}>
+      <DialogPrimitive.Root
+        {...props}
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (open === undefined) setInternalOpen(next);
+          onOpenChange?.(next);
+        }}
+      />
+    </DialogOpenContext.Provider>
+  );
+}
+
 const DialogTrigger = DialogPrimitive.Trigger;
 const DialogClose = DialogPrimitive.Close;
 
@@ -16,40 +34,47 @@ function DialogContent({
   showClose = true,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & { showClose?: boolean }) {
+  const open = React.useContext(DialogOpenContext);
   return (
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay asChild>
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.15 }}
-          className="fixed inset-0 z-[60] bg-ink/45 backdrop-blur-[2px]"
-        />
-      </DialogPrimitive.Overlay>
-      <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center p-4">
-        <DialogPrimitive.Content asChild {...props}>
-          <motion.div
-            initial={{ opacity: 0, y: 14, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={cn(
-              "pointer-events-auto relative flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-card border border-ink/80 bg-white shadow-hard-lg focus:outline-none",
-              className,
-            )}
-          >
-            {children}
-            {showClose ? (
-              <DialogPrimitive.Close
-                className="absolute top-3.5 right-3.5 inline-flex size-8 items-center justify-center rounded-[4px] text-muted transition-colors hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
-                aria-label="Close dialog"
+    <AnimatePresence>
+      {open ? (
+        <DialogPrimitive.Portal key="dialog-portal" forceMount>
+          <DialogPrimitive.Overlay asChild forceMount>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              className="fixed inset-0 z-[60] bg-ink/45 backdrop-blur-[2px]"
+            />
+          </DialogPrimitive.Overlay>
+          <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <DialogPrimitive.Content asChild forceMount {...props}>
+              <motion.div
+                initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.97 }}
+                transition={{ type: "spring", bounce: 0, duration: 0.28 }}
+                className={cn(
+                  "pointer-events-auto relative flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-card border border-line bg-white shadow-hard-lg focus:outline-none",
+                  className,
+                )}
               >
-                <X className="size-4" />
-              </DialogPrimitive.Close>
-            ) : null}
-          </motion.div>
-        </DialogPrimitive.Content>
-      </div>
-    </DialogPrimitive.Portal>
+                {children}
+                {showClose ? (
+                  <DialogPrimitive.Close
+                    className="absolute top-3.5 right-3.5 inline-flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                    aria-label="Close dialog"
+                  >
+                    <X className="size-4" />
+                  </DialogPrimitive.Close>
+                ) : null}
+              </motion.div>
+            </DialogPrimitive.Content>
+          </div>
+        </DialogPrimitive.Portal>
+      ) : null}
+    </AnimatePresence>
   );
 }
 

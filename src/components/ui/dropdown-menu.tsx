@@ -2,10 +2,33 @@
 
 import * as React from "react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
-const DropdownMenu = DropdownMenuPrimitive.Root;
+const DropdownOpenContext = React.createContext(false);
+
+function DropdownMenu({
+  open,
+  defaultOpen,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
+  const [internalOpen, setInternalOpen] = React.useState(defaultOpen ?? false);
+  const isOpen = open ?? internalOpen;
+  return (
+    <DropdownOpenContext.Provider value={isOpen}>
+      <DropdownMenuPrimitive.Root
+        {...props}
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (open === undefined) setInternalOpen(next);
+          onOpenChange?.(next);
+        }}
+      />
+    </DropdownOpenContext.Provider>
+  );
+}
+
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 const DropdownMenuGroup = DropdownMenuPrimitive.Group;
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
@@ -17,26 +40,28 @@ function DropdownMenuContent({
   children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const open = React.useContext(DropdownOpenContext);
   return (
-    <DropdownMenuPrimitive.Portal>
-      <DropdownMenuPrimitive.Content
-        sideOffset={sideOffset}
-        align={align}
-        className={cn(
-          "z-[70] min-w-[12rem] overflow-hidden rounded-[5px] border border-ink/80 bg-white p-1 text-ink shadow-hard",
-          className,
-        )}
-        {...props}
-      >
-        <motion.div
-          initial={{ opacity: 0, y: -4, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-        >
-          {children}
-        </motion.div>
-      </DropdownMenuPrimitive.Content>
-    </DropdownMenuPrimitive.Portal>
+    <AnimatePresence>
+      {open ? (
+        <DropdownMenuPrimitive.Portal key="dropdown-portal" forceMount>
+          <DropdownMenuPrimitive.Content forceMount asChild sideOffset={sideOffset} align={align} {...props}>
+            <motion.div
+              initial={{ opacity: 0, y: -4, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.98 }}
+              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+              className={cn(
+                "z-[70] min-w-[12rem] overflow-hidden rounded-[12px] border border-line bg-white p-1 text-ink shadow-hard-lg",
+                className,
+              )}
+            >
+              {children}
+            </motion.div>
+          </DropdownMenuPrimitive.Content>
+        </DropdownMenuPrimitive.Portal>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
@@ -48,7 +73,7 @@ function DropdownMenuItem({
   return (
     <DropdownMenuPrimitive.Item
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded-[3px] px-2 py-1.5 text-[13px] outline-none transition-colors focus:bg-paper-2 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted",
+        "relative flex cursor-default select-none items-center gap-2 rounded-[8px] px-2 py-1.5 text-[13px] outline-none transition-colors focus:bg-paper-2 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted",
         inset && "pl-8",
         className,
       )}

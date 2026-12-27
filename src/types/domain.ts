@@ -7,6 +7,10 @@ export type FinalDecision = (typeof FINAL_DECISIONS)[number];
 export const RECORD_STATUSES = ["DRAFT", "SUBMITTED", "REOPENED"] as const;
 export type RecordStatus = (typeof RECORD_STATUSES)[number];
 
+/** Special QC filter values: records where the actor is creator or QC, and records with no QC person. */
+export const QC_FILTER_MINE = "mine";
+export const QC_FILTER_UNASSIGNED = "unassigned";
+
 export const CHECK_RESULTS = ["OK", "ISSUE"] as const;
 export type CheckResult = (typeof CHECK_RESULTS)[number];
 

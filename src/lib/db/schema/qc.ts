@@ -25,10 +25,8 @@ export const receivingRecords = sqliteTable(
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
-    /** Active employee responsible for performing QC. */
-    qcBy: text("qc_by")
-      .notNull()
-      .references(() => user.id, { onDelete: "restrict" }),
+    /** Active employee responsible for performing QC. Optional. */
+    qcBy: text("qc_by").references(() => user.id, { onDelete: "restrict" }),
     finalDecision: text("final_decision").$type<FinalDecision>(),
     status: text("status").$type<RecordStatus>().notNull().default("DRAFT"),
     notes: text("notes"),

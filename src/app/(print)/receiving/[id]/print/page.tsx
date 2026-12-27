@@ -84,7 +84,7 @@ export default async function ReceivingPrintPage({
             <PrintField label="Collection" value={record.collection ?? "—"} />
             <PrintField label="Total received quantity" value={formatNumber(record.totalReceived)} />
             <PrintField label="Received by" value={record.receivedBy} />
-            <PrintField label="QC by" value={record.qcBy.name} />
+            <PrintField label="QC by" value={record.qcBy?.name ?? "—"} />
             <PrintField label="Created by" value={record.createdBy.name} />
             <PrintField
               label="Submitted at"
@@ -191,7 +191,7 @@ export default async function ReceivingPrintPage({
         <section className="mt-10 grid grid-cols-3 gap-6 break-inside-avoid text-center text-[11px]">
           {[
             { role: "Received by", name: record.receivedBy },
-            { role: "QC by", name: record.qcBy.name },
+            { role: "QC by", name: record.qcBy?.name ?? "—" },
             { role: "Created by", name: record.createdBy.name },
           ].map((entry) => (
             <div key={entry.role}>

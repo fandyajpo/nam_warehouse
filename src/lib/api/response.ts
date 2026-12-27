@@ -11,8 +11,11 @@ export interface ApiErrorBody {
   };
 }
 
+/** Private API data must never be cached by browsers or shared proxies. */
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
+
 export function jsonSuccess<T>(data: T, status = 200): NextResponse {
-  return NextResponse.json({ data }, { status });
+  return NextResponse.json({ data }, { status, headers: NO_STORE_HEADERS });
 }
 
 export function toErrorResponse(error: unknown): NextResponse {
@@ -25,7 +28,7 @@ export function toErrorResponse(error: unknown): NextResponse {
           ...(error.details ? { details: error.details } : {}),
         },
       },
-      { status: error.status },
+      { status: error.status, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -45,7 +48,7 @@ export function toErrorResponse(error: unknown): NextResponse {
           fields,
         },
       },
-      { status: 400 },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -57,7 +60,7 @@ export function toErrorResponse(error: unknown): NextResponse {
         message: "Something went wrong. Try again later.",
       },
     },
-    { status: 500 },
+    { status: 500, headers: NO_STORE_HEADERS },
   );
 }
 

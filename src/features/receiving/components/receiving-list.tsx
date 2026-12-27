@@ -8,11 +8,16 @@ import {
   ArrowUpDown,
   Download,
   FilePlus2,
+  FileSpreadsheet,
+  FileText,
   Filter,
   RotateCcw,
   Search,
+  Trash2,
+  Upload,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   createColumnHelper,
   rowPaginationFeature,
@@ -21,27 +26,39 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import type { Actor } from "@/types/domain";
-import { FINAL_DECISIONS, RECORD_STATUSES } from "@/types/domain";
+import {
+  FINAL_DECISIONS,
+  QC_FILTER_MINE,
+  QC_FILTER_UNASSIGNED,
+  RECORD_STATUSES,
+} from "@/types/domain";
 import { FINAL_DECISION_META, RECORD_STATUS_META } from "@/features/qc/constants";
 import type { ReceivingRecordListItem } from "@/features/qc/server/qc-service";
 import type { RecordSortField } from "@/schemas/qc";
 import { useReceivingRecords } from "@/features/receiving/hooks/use-receiving-records";
+import { useDeleteRecords } from "@/features/receiving/hooks/use-delete-records";
+import { DeleteRecordsDialog } from "./delete-records-dialog";
+import { ImportRecordsDialog } from "./import-records-dialog";
 import { buildQuery, getApiErrorMessage, type QueryValue } from "@/lib/api/client";
 import { formatDate, formatNumber } from "@/lib/format";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useTableSelection } from "@/hooks/use-table-selection";
 import { useFilterOptions } from "@/features/qc/hooks/use-filter-options";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { DecisionBadge, StatusBadge } from "@/components/shared/status-badges";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ErrorState } from "@/components/shared/error-state";
 import { PaginationBar } from "@/components/shared/pagination-bar";
-import { Alert } from "@/components/ui/alert";
+import { BulkActionBar } from "@/components/shared/bulk-action-bar";
+import { SelectCheckbox } from "@/components/shared/select-checkbox";
+import { TableSkeleton } from "@/components/shared/table-skeleton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -72,6 +89,18 @@ const RIGHT_ALIGNED = new Set<string>([
   "reworkQuantity",
   "rejectQuantity",
 ]);
+
+/** Lower-priority columns hide on small screens so the table fits phones. */
+const COLUMN_VISIBILITY: Record<string, string> = {
+  receivingDate: "hidden sm:table-cell",
+  product: "hidden md:table-cell",
+  totalReceived: "hidden sm:table-cell",
+  passQuantity: "hidden lg:table-cell",
+  reworkQuantity: "hidden lg:table-cell",
+  rejectQuantity: "hidden lg:table-cell",
+  qcBy: "hidden xl:table-cell",
+  status: "hidden md:table-cell",
+};
 
 const columns = columnHelper.columns([
   columnHelper.accessor("receivingNumber", {
@@ -120,7 +149,7 @@ const columns = columnHelper.columns([
     header: "REJECT",
     cell: (info) => <span className="tabular block text-right text-reject">{formatNumber(info.getValue())}</span>,
   }),
-  columnHelper.accessor((row) => row.qcBy.name, {
+  columnHelper.accessor((row) => row.qcBy?.name ?? "—", {
     id: "qcBy",
     header: "QC By",
     cell: (info) => <span className="whitespace-nowrap">{info.getValue()}</span>,
@@ -181,6 +210,10 @@ export function ReceivingList({ actor }: { actor: Actor }) {
   const [sortBy, setSortBy] = useState<RecordSortField>("receivingDate");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [showFilters, setShowFilters] = useState(true);
+  const { selectedIds, clearSelection, toggleRow, togglePage } = useTableSelection();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const deleteRecords = useDeleteRecords();
 
   const optionsQuery = useFilterOptions();
   const options = optionsQuery.data;
@@ -217,12 +250,19 @@ export function ReceivingList({ actor }: { actor: Actor }) {
     rowCount: data?.total ?? 0,
   });
 
+  function changePage(next: number) {
+    clearSelection();
+    setPage(next);
+  }
+
   function updateFilter<K extends keyof ListFilters>(key: K, value: ListFilters[K]) {
+    clearSelection();
     setFilters((current) => ({ ...current, [key]: value }));
     setPage(1);
   }
 
   function resetFilters() {
+    clearSelection();
     setFilters(EMPTY_FILTERS);
     setSearchInput("");
     setPage(1);
@@ -237,6 +277,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
       setSortBy(field);
       setSortOrder(field === "receivingDate" || field === "totalReceived" ? "desc" : "asc");
     }
+    clearSelection();
     setPage(1);
   }
 
@@ -251,9 +292,29 @@ export function ReceivingList({ actor }: { actor: Actor }) {
     return base;
   }, [filters]);
 
+  // With no selection, exports use the current filters. With a selection,
+  // exports contain only the selected records.
   const xlsxHref = `/api/reports/export${buildQuery({ ...exportParams, format: "xlsx" })}`;
   const pdfHref = `/api/reports/export${buildQuery({ ...exportParams, format: "pdf" })}`;
   const rows = table.getRowModel().rows;
+  const pageIds = rows.map((row) => row.original.id);
+  const selectedCount = selectedIds.size;
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+  const somePageSelected = pageIds.some((id) => selectedIds.has(id));
+  const selectedQuery = [...selectedIds].join(",");
+  const selectedXlsxHref = `/api/reports/export${buildQuery({ type: "records", ids: selectedQuery, format: "xlsx" })}`;
+  const selectedPdfHref = `/api/reports/export${buildQuery({ type: "records", ids: selectedQuery, format: "pdf" })}`;
+
+  async function confirmDelete() {
+    try {
+      const result = await deleteRecords.mutateAsync([...selectedIds]);
+      toast.success(`${result.deleted} record${result.deleted === 1 ? "" : "s"} deleted.`);
+      clearSelection();
+      setDeleteOpen(false);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -263,7 +324,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
         description={
           isAdmin
             ? "All receiving and inspection records. Search, filter, sort, open, and export."
-            : "Records you created or were assigned to inspect. Submitted records are read-only."
+            : "Records you created or were assigned to inspect."
         }
         actions={
           <>
@@ -279,6 +340,12 @@ export function ReceivingList({ actor }: { actor: Actor }) {
                 PDF
               </a>
             </Button>
+            {isAdmin ? (
+              <Button type="button" variant="outline" onClick={() => setImportOpen(true)}>
+                <Upload />
+                Import CSV
+              </Button>
+            ) : null}
             <Button asChild>
               <Link href="/receiving/new">
                 <FilePlus2 />
@@ -291,12 +358,13 @@ export function ReceivingList({ actor }: { actor: Actor }) {
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <div className="relative w-full max-w-xs">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
               <Input
                 value={searchInput}
                 onChange={(event) => {
+                  clearSelection();
                   setSearchInput(event.target.value);
                   setPage(1);
                 }}
@@ -308,6 +376,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
                 <button
                   type="button"
                   onClick={() => {
+                    clearSelection();
                     setSearchInput("");
                     setPage(1);
                   }}
@@ -329,6 +398,30 @@ export function ReceivingList({ actor }: { actor: Actor }) {
               <Filter />
               Filters
             </Button>
+            <div className="flex items-center gap-1.5">
+              {[
+                { label: "My records", value: QC_FILTER_MINE },
+                { label: "Unassigned", value: QC_FILTER_UNASSIGNED },
+              ].map((preset) => {
+                const active = filters.qcBy === preset.value;
+                return (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    onClick={() => updateFilter("qcBy", active ? "" : preset.value)}
+                    aria-pressed={active}
+                    className={cn(
+                      "rounded-full border px-2.5 py-1 text-[11px] font-semibold shadow-hard-sm transition-[border-color,color,transform] duration-150 active:scale-[0.96]",
+                      active
+                        ? "border-accent bg-accent text-white"
+                        : "border-line bg-white text-ink-soft hover:border-ink hover:text-ink",
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <div className="hidden items-center gap-2 lg:flex">
             <Button
@@ -359,22 +452,20 @@ export function ReceivingList({ actor }: { actor: Actor }) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="flt-from">Date from</Label>
-              <Input
+              <DateInput
                 id="flt-from"
-                type="date"
                 value={filters.dateFrom}
                 max={filters.dateTo || undefined}
-                onChange={(event) => updateFilter("dateFrom", event.target.value)}
+                onChange={(value) => updateFilter("dateFrom", value)}
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="flt-to">Date to</Label>
-              <Input
+              <DateInput
                 id="flt-to"
-                type="date"
                 value={filters.dateTo}
                 min={filters.dateFrom || undefined}
-                onChange={(event) => updateFilter("dateTo", event.target.value)}
+                onChange={(value) => updateFilter("dateTo", value)}
               />
             </div>
             {isAdmin ? (
@@ -389,6 +480,8 @@ export function ReceivingList({ actor }: { actor: Actor }) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={ALL}>All employees</SelectItem>
+                    <SelectItem value={QC_FILTER_MINE}>My records</SelectItem>
+                    <SelectItem value={QC_FILTER_UNASSIGNED}>Unassigned</SelectItem>
                     {(options?.employees ?? []).map((employee) => (
                       <SelectItem key={employee.id} value={employee.id}>
                         {employee.name}
@@ -498,23 +591,17 @@ export function ReceivingList({ actor }: { actor: Actor }) {
       </Card>
 
       {recordsQuery.isError ? (
-        <Alert variant="error">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{getApiErrorMessage(recordsQuery.error)}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => void recordsQuery.refetch()}>
-              Retry
-            </Button>
-          </div>
-        </Alert>
+        <ErrorState
+          title="Could not load QC records"
+          message={getApiErrorMessage(recordsQuery.error)}
+          onRetry={() => void recordsQuery.refetch()}
+          retrying={recordsQuery.isFetching}
+        />
       ) : null}
 
       <Card className="overflow-hidden">
         {recordsQuery.isPending && !data ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 6 }).map((_, index) => (
-              <Skeleton key={index} className="h-10 w-full" />
-            ))}
-          </div>
+          <TableSkeleton rows={6} columns={8} />
         ) : rows.length === 0 ? (
           <EmptyState
             title="No QC records found"
@@ -540,10 +627,43 @@ export function ReceivingList({ actor }: { actor: Actor }) {
           />
         ) : (
           <div className={cn("transition-opacity", recordsQuery.isFetching && "opacity-60")}>
+            <BulkActionBar selectedCount={selectedCount} onClear={clearSelection}>
+              <Button asChild variant="outline" size="sm">
+                <a href={selectedXlsxHref}>
+                  <FileSpreadsheet />
+                  Excel
+                </a>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <a href={selectedPdfHref}>
+                  <FileText />
+                  PDF
+                </a>
+              </Button>
+              {isAdmin ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 />
+                  Delete
+                </Button>
+              ) : null}
+            </BulkActionBar>
             <Table>
               <TableHeader>
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id} className="hover:bg-transparent">
+                    <TableHead className="w-10 pr-0">
+                      <SelectCheckbox
+                        checked={allPageSelected}
+                        indeterminate={!allPageSelected && somePageSelected}
+                        onChange={(checked) => togglePage(pageIds, checked)}
+                        label="Select all records on this page"
+                      />
+                    </TableHead>
                     {headerGroup.headers.map((header) => {
                       const id = header.column.id;
                       const label =
@@ -556,7 +676,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
                       return (
                         <TableHead
                           key={header.id}
-                          className={cn(alignRight && "text-right")}
+                          className={cn(alignRight && "text-right", COLUMN_VISIBILITY[id])}
                           aria-sort={
                             activeSort ? (sortOrder === "asc" ? "ascending" : "descending") : sortable ? "none" : undefined
                           }
@@ -592,15 +712,31 @@ export function ReceivingList({ actor }: { actor: Actor }) {
                 ))}
               </TableHeader>
               <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <TableCell key={cell.id} className={cn(RIGHT_ALIGNED.has(cell.column.id) && "text-right")}>
-                        <table.FlexRender cell={cell} />
+                {rows.map((row) => {
+                  const selected = selectedIds.has(row.original.id);
+                  return (
+                    <TableRow key={row.id} data-state={selected ? "selected" : undefined}>
+                      <TableCell className="w-10 pr-0">
+                        <SelectCheckbox
+                          checked={selected}
+                          onChange={(checked) => toggleRow(row.original.id, checked)}
+                          label={`Select record ${row.original.receivingNumber}`}
+                        />
                       </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
+                      {row.getAllCells().map((cell) => (
+                        <TableCell
+                          key={cell.id}
+                          className={cn(
+                            RIGHT_ALIGNED.has(cell.column.id) && "text-right",
+                            COLUMN_VISIBILITY[cell.column.id],
+                          )}
+                        >
+                          <table.FlexRender cell={cell} />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
             <PaginationBar
@@ -608,8 +744,9 @@ export function ReceivingList({ actor }: { actor: Actor }) {
               pageSize={pageSize}
               total={data?.total ?? 0}
               totalPages={data?.totalPages ?? 1}
-              onPageChange={setPage}
+              onPageChange={changePage}
               onPageSizeChange={(next) => {
+                clearSelection();
                 setPageSize(next);
                 setPage(1);
               }}
@@ -618,6 +755,18 @@ export function ReceivingList({ actor }: { actor: Actor }) {
           </div>
         )}
       </Card>
+
+      <ImportRecordsDialog open={importOpen} onOpenChange={setImportOpen} />
+
+      <DeleteRecordsDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={`Delete ${selectedCount} record${selectedCount === 1 ? "" : "s"}?`}
+        description="This removes the selected records and their inspection results. This action cannot be undone."
+        confirmLabel="Delete records"
+        pending={deleteRecords.isPending}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }

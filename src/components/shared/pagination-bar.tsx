@@ -35,7 +35,7 @@ export function PaginationBar({
           <label className="flex items-center gap-1.5">
             <span>Rows</span>
             <select
-              className="h-8 rounded-[4px] border border-line-strong bg-white px-2 text-xs text-ink focus-visible:border-ink focus-visible:outline-none"
+              className="h-8 rounded-[8px] border border-line bg-white px-2 text-xs text-ink shadow-hard-sm transition-colors hover:border-line-strong focus-visible:border-ink focus-visible:outline-none"
               value={pageSize}
               onChange={(event) => onPageSizeChange(Number(event.target.value))}
               aria-label="Rows per page"

@@ -26,6 +26,13 @@ function logDevLink(kind: string, email: string, url: string, result: EmailDeliv
   }
 }
 
+export async function sendTestEmail(input: { to: string; appUrl: string }): Promise<EmailDeliveryResult> {
+  const subject = "QCMS test email";
+  const text = `This is a test email from QCMS.\n\nIf you can read this, email delivery works.\n\nApp URL: ${input.appUrl}`;
+  const html = `<p>This is a test email from QCMS.</p><p>If you can read this, email delivery works.</p><p>App URL: ${input.appUrl}</p>`;
+  return getMailer().send({ to: input.to, subject, html, text });
+}
+
 export async function sendPasswordResetEmail(input: {
   name: string;
   email: string;

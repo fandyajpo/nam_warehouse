@@ -21,21 +21,23 @@ import { EmptyState } from "@/components/shared/empty-state";
 import type { Distribution, EmployeeActivityRow, SeriesPoint } from "@/features/dashboard/server/dashboard-service";
 
 export const CHART_COLORS = {
-  pass: "#0f766e",
-  rework: "#b45309",
-  reject: "#b91c1c",
-  ink: "#1c1917",
-  grid: "#e7e5e4",
-  axis: "#78716c",
+  pass: "#666f4c",
+  rework: "#9a5630",
+  reject: "#841111",
+  ink: "#1a1a1a",
+  gold: "#dfbd00",
+  grid: "#eadfd8",
+  axis: "#7b746c",
+  axisLine: "#d9cdbd",
 } as const;
 
 const tooltipStyle = {
   backgroundColor: "#ffffff",
-  border: "1px solid #1c1917",
+  border: "1px solid #1a1a1a",
   borderRadius: "4px",
   fontSize: "12px",
-  color: "#1c1917",
-  boxShadow: "2px 2px 0 0 rgba(28,25,23,0.14)",
+  color: "#1a1a1a",
+  boxShadow: "2px 2px 0 0 rgba(26,26,26,0.14)",
 };
 
 function shortDate(value: string): string {
@@ -69,7 +71,7 @@ export function DailyActivityChart({ data }: { data: SeriesPoint[] }) {
           <XAxis
             dataKey="label"
             tickLine={false}
-            axisLine={{ stroke: "#d6d3d1" }}
+            axisLine={{ stroke: CHART_COLORS.axisLine }}
             tick={{ fontSize: 11, fill: CHART_COLORS.axis }}
             minTickGap={18}
           />
@@ -108,7 +110,7 @@ export function MonthlyTrendsChart({ data }: { data: SeriesPoint[] }) {
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={chartData} margin={{ top: 8, right: 10, left: -18, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_COLORS.grid} />
-          <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "#d6d3d1" }} tick={{ fontSize: 11, fill: CHART_COLORS.axis }} />
+          <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: CHART_COLORS.axisLine }} tick={{ fontSize: 11, fill: CHART_COLORS.axis }} />
           <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: CHART_COLORS.axis }} width={46} />
           <Tooltip contentStyle={tooltipStyle} formatter={(value, name) => [formatNumber(Number(value ?? 0)), String(name).toUpperCase()]} />
           <Legend wrapperStyle={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em" }} />
@@ -189,11 +191,11 @@ export function EmployeeActivityChart({ data }: { data: EmployeeActivityRow[] })
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={chartData} layout="vertical" margin={{ top: 4, right: 18, left: 8, bottom: 0 }} barCategoryGap="24%">
           <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={CHART_COLORS.grid} />
-          <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={{ stroke: "#d6d3d1" }} tick={{ fontSize: 11, fill: CHART_COLORS.axis }} />
-          <YAxis type="category" dataKey="name" width={116} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#44403c" }} />
+          <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={{ stroke: CHART_COLORS.axisLine }} tick={{ fontSize: 11, fill: CHART_COLORS.axis }} />
+          <YAxis type="category" dataKey="name" width={116} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#3d2f2c" }} />
           <Tooltip contentStyle={tooltipStyle} formatter={(value, name) => [formatNumber(Number(value ?? 0)), String(name) === "records" ? "Records" : "Submitted"]} />
           <Bar dataKey="records" name="records" fill={CHART_COLORS.ink} radius={[0, 2, 2, 0]} barSize={14} />
-          <Bar dataKey="submitted" name="submitted" fill="#5eead4" radius={[0, 2, 2, 0]} barSize={14} />
+          <Bar dataKey="submitted" name="submitted" fill={CHART_COLORS.gold} radius={[0, 2, 2, 0]} barSize={14} />
         </BarChart>
       </ResponsiveContainer>
     </div>

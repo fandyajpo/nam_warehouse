@@ -37,8 +37,10 @@ import { DecisionBadge } from "@/components/shared/status-badges";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberInput } from "@/components/ui/number-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -68,6 +70,8 @@ interface Issue {
   message: string;
 }
 
+const UNASSIGNED = "__unassigned__";
+
 function emptyChecks(): Record<ParameterKey, CheckFormValue> {
   const checks = {} as Record<ParameterKey, CheckFormValue>;
   for (const key of PARAMETER_KEYS) {
@@ -94,7 +98,7 @@ function buildDefaults(
     collection: record?.collection ?? "",
     totalReceived: record?.totalReceived ?? 0,
     receivedBy: record?.receivedBy ?? actor.name,
-    qcBy: record ? record.qcBy.id : isAdmin ? "" : actor.id,
+    qcBy: record ? (record.qcBy?.id ?? "") : isAdmin ? "" : actor.id,
     notes: record?.notes ?? "",
     passQuantity: record?.summary.passQuantity ?? 0,
     reworkQuantity: record?.summary.reworkQuantity ?? 0,
@@ -136,7 +140,7 @@ function buildPayload(
     ...(trimmed(values.collection) ? { collection: trimmed(values.collection) } : {}),
     totalReceived: values.totalReceived,
     receivedBy: trimmed(values.receivedBy),
-    ...(isAdmin && values.qcBy ? { qcBy: values.qcBy } : {}),
+    ...(isAdmin ? { qcBy: values.qcBy ? values.qcBy : null } : {}),
     ...(trimmed(values.notes) ? { notes: trimmed(values.notes) } : {}),
     summary: {
       passQuantity: values.passQuantity,
@@ -186,7 +190,7 @@ export function ReceivingForm({
 
   const employeeOptions = useMemo(() => {
     const list = employeesQuery.data ?? [];
-    if (record && !list.some((employee) => employee.id === record.qcBy.id)) {
+    if (record?.qcBy && !list.some((employee) => employee.id === record.qcBy?.id)) {
       return [
         ...list,
         {
@@ -207,6 +211,7 @@ export function ReceivingForm({
   const finalDecisionValue = watch("finalDecision");
   const checksValue = watch("checks");
   const notesValue = watch("notes");
+  const receivingDateValue = watch("receivingDate");
 
   const total = safeNumber(totalRaw);
   const summary = {
@@ -266,13 +271,6 @@ export function ReceivingForm({
   async function runAction(intent: "draft" | "submit") {
     clearFeedback();
     const values = getValues();
-
-    if (isAdmin && !values.qcBy) {
-      setError("qcBy", { message: "Select an active employee as QC." });
-      setIssues([{ field: "qcBy", message: "Select an active employee as QC." }]);
-      return;
-    }
-
     const payload = buildPayload(values, isAdmin, parameters);
     const parsed = receivingRecordInputSchema.safeParse(payload);
     if (!parsed.success) {
@@ -361,7 +359,7 @@ export function ReceivingForm({
         description={
           mode === "create"
             ? "Fill in the receiving and QC inspection form. You can save a draft at any time. Submit when all required fields are complete."
-            : "Update the record and save. Submitted records are locked until an administrator reopens them. Every edit is saved in the record history."
+            : "Update the record and save. All fields and inspection results stay editable, even after submission. Every edit is saved in the record history."
         }
         actions={
           <Button asChild variant="outline">
@@ -407,6 +405,7 @@ export function ReceivingForm({
               <Input
                 id="receivingNumber"
                 value={record?.receivingNumber ?? "Generated on save"}
+                placeholder="Generated on save"
                 readOnly
                 disabled
                 className="font-mono text-[13px]"
@@ -415,11 +414,14 @@ export function ReceivingForm({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="receivingDate">Receiving date *</Label>
-              <Input
+              <DateInput
                 id="receivingDate"
-                type="date"
+                value={receivingDateValue ?? ""}
+                onChange={(value) => {
+                  setValue("receivingDate", value, { shouldDirty: true, shouldValidate: true });
+                  clearFeedback();
+                }}
                 aria-invalid={Boolean(errors.receivingDate)}
-                {...register("receivingDate")}
               />
               {errors.receivingDate ? (
                 <p className="text-xs font-medium text-reject">{errors.receivingDate.message}</p>
@@ -467,7 +469,13 @@ export function ReceivingForm({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="createdByDisplay">Created by</Label>
-              <Input id="createdByDisplay" value={record ? record.createdBy.name : actor.name} readOnly disabled />
+              <Input
+                id="createdByDisplay"
+                value={record ? record.createdBy.name : actor.name}
+                placeholder="Record creator"
+                readOnly
+                disabled
+              />
               <p className="text-[11px] text-muted">
                 {isAdmin
                   ? "Record creator. This is separate from the QC operator."
@@ -475,22 +483,23 @@ export function ReceivingForm({
               </p>
             </div>
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="qcBy">QC by *</Label>
+              <Label htmlFor="qcBy">QC by</Label>
               {isAdmin ? (
                 <>
                   <Select
-                    value={qcByValue}
+                    value={qcByValue === "" ? UNASSIGNED : qcByValue}
                     onValueChange={(value) => {
-                      setValue("qcBy", value, { shouldDirty: true });
+                      setValue("qcBy", value === UNASSIGNED ? "" : value, { shouldDirty: true });
                       clearFeedback();
                     }}
                   >
                     <SelectTrigger id="qcBy" aria-invalid={Boolean(errors.qcBy)}>
                       <SelectValue
-                        placeholder={employeesQuery.isPending ? "Loading employees…" : "Select an active employee"}
+                        placeholder={employeesQuery.isPending ? "Loading employees…" : "Unassigned"}
                       />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
                       {employeeOptions.map((employee) => (
                         <SelectItem key={employee.id} value={employee.id}>
                           {employee.name}
@@ -502,13 +511,13 @@ export function ReceivingForm({
                     <p className="text-xs font-medium text-reject">{errors.qcBy.message}</p>
                   ) : (
                     <p className="text-[11px] text-muted">
-                      The active employee responsible for performing QC. Only active employees can be assigned.
+                      Optional. Pick the active employee responsible for QC, or leave it unassigned.
                     </p>
                   )}
                 </>
               ) : (
                 <>
-                  <Input id="qcBy" value={actor.name} readOnly disabled />
+                  <Input id="qcBy" value={actor.name} placeholder="QC operator" readOnly disabled />
                   <p className="text-[11px] text-muted">
                     You are automatically the QC operator for your records. QC assignment is not editable.
                   </p>
@@ -517,12 +526,9 @@ export function ReceivingForm({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="totalReceived">Total received quantity *</Label>
-              <Input
+              <NumberInput
                 id="totalReceived"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={1}
+                placeholder="e.g. 100"
                 aria-invalid={Boolean(errors.totalReceived)}
                 {...register("totalReceived", { valueAsNumber: true })}
               />
@@ -561,12 +567,9 @@ export function ReceivingForm({
               <Label htmlFor="passQuantity" className="text-pass">
                 PASS quantity
               </Label>
-              <Input
+              <NumberInput
                 id="passQuantity"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={1}
+                placeholder="0"
                 aria-invalid={Boolean(errors.passQuantity)}
                 {...register("passQuantity", { valueAsNumber: true })}
               />
@@ -578,12 +581,9 @@ export function ReceivingForm({
               <Label htmlFor="reworkQuantity" className="text-rework">
                 Rework / treatment
               </Label>
-              <Input
+              <NumberInput
                 id="reworkQuantity"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={1}
+                placeholder="0"
                 aria-invalid={Boolean(errors.reworkQuantity)}
                 {...register("reworkQuantity", { valueAsNumber: true })}
               />
@@ -595,12 +595,9 @@ export function ReceivingForm({
               <Label htmlFor="rejectQuantity" className="text-reject">
                 REJECT quantity
               </Label>
-              <Input
+              <NumberInput
                 id="rejectQuantity"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={1}
+                placeholder="0"
                 aria-invalid={Boolean(errors.rejectQuantity)}
                 {...register("rejectQuantity", { valueAsNumber: true })}
               />
@@ -761,7 +758,7 @@ export function ReceivingForm({
                       setValue("finalDecision", decision, { shouldDirty: true });
                       clearFeedback();
                     }}
-                    className="mt-1 size-4 accent-ink"
+                    className="mt-1 size-4 accent-accent"
                   />
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-2">
