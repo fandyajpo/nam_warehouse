@@ -472,7 +472,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
               <div className="space-y-1.5">
                 <Label htmlFor="flt-qc">QC employee</Label>
                 <Select
-                  value={filters.qcBy === "" ? ALL : filters.qcBy}
+                  value={filters.qcBy}
                   onValueChange={(value) => updateFilter("qcBy", value === ALL ? "" : value)}
                 >
                   <SelectTrigger id="flt-qc">
@@ -494,7 +494,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
             <div className="space-y-1.5">
               <Label htmlFor="flt-supplier">Supplier</Label>
               <Select
-                value={filters.supplier === "" ? ALL : filters.supplier}
+                value={filters.supplier}
                 onValueChange={(value) => updateFilter("supplier", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="flt-supplier">
@@ -513,7 +513,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
             <div className="space-y-1.5">
               <Label htmlFor="flt-product">Product</Label>
               <Select
-                value={filters.product === "" ? ALL : filters.product}
+                value={filters.product}
                 onValueChange={(value) => updateFilter("product", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="flt-product">
@@ -532,7 +532,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
             <div className="space-y-1.5">
               <Label htmlFor="flt-collection">Collection</Label>
               <Select
-                value={filters.collection === "" ? ALL : filters.collection}
+                value={filters.collection}
                 onValueChange={(value) => updateFilter("collection", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="flt-collection">
@@ -551,7 +551,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
             <div className="space-y-1.5">
               <Label htmlFor="flt-status">Status</Label>
               <Select
-                value={filters.status === "" ? ALL : filters.status}
+                value={filters.status}
                 onValueChange={(value) => updateFilter("status", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="flt-status">
@@ -570,7 +570,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
             <div className="space-y-1.5">
               <Label htmlFor="flt-decision">Final decision</Label>
               <Select
-                value={filters.finalDecision === "" ? ALL : filters.finalDecision}
+                value={filters.finalDecision}
                 onValueChange={(value) => updateFilter("finalDecision", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="flt-decision">

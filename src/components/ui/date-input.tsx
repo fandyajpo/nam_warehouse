@@ -18,7 +18,7 @@ import {
 } from "date-fns";
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { inputBaseClassName } from "./input";
+import { fieldPlaceholderHintClassName, inputBaseClassName } from "./input";
 
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
@@ -98,13 +98,18 @@ export function DateInput({
           data-invalid={ariaInvalid ? "true" : undefined}
           className={cn(
             inputBaseClassName,
-            "items-center justify-between gap-2 text-left font-normal data-[invalid]:border-reject",
+            "relative items-center justify-between gap-2 text-left font-normal data-[invalid]:border-reject",
             !selected && "text-muted",
             className,
           )}
         >
           <span className="truncate">{selected ? format(selected, "d MMM yyyy") : placeholder}</span>
           <CalendarIcon className="size-4 shrink-0 text-accent" aria-hidden />
+          {selected && placeholder && !disabled ? (
+            <span aria-hidden className={fieldPlaceholderHintClassName}>
+              {placeholder}
+            </span>
+          ) : null}
         </button>
       </Popover.Trigger>
       <AnimatePresence>

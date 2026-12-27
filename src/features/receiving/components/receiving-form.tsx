@@ -487,7 +487,7 @@ export function ReceivingForm({
               {isAdmin ? (
                 <>
                   <Select
-                    value={qcByValue === "" ? UNASSIGNED : qcByValue}
+                    value={qcByValue}
                     onValueChange={(value) => {
                       setValue("qcBy", value === UNASSIGNED ? "" : value, { shouldDirty: true });
                       clearFeedback();
@@ -495,7 +495,7 @@ export function ReceivingForm({
                   >
                     <SelectTrigger id="qcBy" aria-invalid={Boolean(errors.qcBy)}>
                       <SelectValue
-                        placeholder={employeesQuery.isPending ? "Loading employees…" : "Unassigned"}
+                        placeholder={employeesQuery.isPending ? "Loading employees…" : "Select QC operator"}
                       />
                     </SelectTrigger>
                     <SelectContent>
@@ -569,7 +569,7 @@ export function ReceivingForm({
               </Label>
               <NumberInput
                 id="passQuantity"
-                placeholder="0"
+                placeholder="e.g. 90"
                 aria-invalid={Boolean(errors.passQuantity)}
                 {...register("passQuantity", { valueAsNumber: true })}
               />
@@ -583,7 +583,7 @@ export function ReceivingForm({
               </Label>
               <NumberInput
                 id="reworkQuantity"
-                placeholder="0"
+                placeholder="e.g. 8"
                 aria-invalid={Boolean(errors.reworkQuantity)}
                 {...register("reworkQuantity", { valueAsNumber: true })}
               />
@@ -597,7 +597,7 @@ export function ReceivingForm({
               </Label>
               <NumberInput
                 id="rejectQuantity"
-                placeholder="0"
+                placeholder="e.g. 2"
                 aria-invalid={Boolean(errors.rejectQuantity)}
                 {...register("rejectQuantity", { valueAsNumber: true })}
               />

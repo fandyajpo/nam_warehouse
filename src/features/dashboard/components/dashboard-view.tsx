@@ -134,7 +134,7 @@ function SelectFilter({
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Select value={value === "" ? ALL : value} onValueChange={(next) => onChange(next === ALL ? "" : next)}>
+      <Select value={value} onValueChange={(next) => onChange(next === ALL ? "" : next)}>
         <SelectTrigger id={id} aria-label={label}>
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>

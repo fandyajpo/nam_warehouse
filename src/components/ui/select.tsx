@@ -2,37 +2,79 @@
 
 import * as React from "react";
 import { Select as SelectPrimitive } from "radix-ui";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { inputBaseClassName } from "./input";
+import { fieldPlaceholderHintClassName, inputBaseClassName } from "./input";
 
 const SelectOpenContext = React.createContext(false);
+
+interface SelectFieldContextValue {
+  hasValue: boolean;
+  disabled: boolean;
+}
+
+const SelectFieldContext = React.createContext<SelectFieldContextValue>({
+  hasValue: false,
+  disabled: false,
+});
 
 function Select({
   open,
   defaultOpen,
   onOpenChange,
+  value,
+  defaultValue,
+  onValueChange,
+  disabled,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
   const [internalOpen, setInternalOpen] = React.useState(defaultOpen ?? false);
+  const [internalValue, setInternalValue] = React.useState(defaultValue);
   const isOpen = open ?? internalOpen;
+  const currentValue = value !== undefined ? value : internalValue;
+  const hasValue = currentValue !== undefined && currentValue !== null && currentValue !== "";
   return (
     <SelectOpenContext.Provider value={isOpen}>
-      <SelectPrimitive.Root
-        {...props}
-        open={isOpen}
-        onOpenChange={(next) => {
-          if (open === undefined) setInternalOpen(next);
-          onOpenChange?.(next);
-        }}
-      />
+      <SelectFieldContext.Provider value={{ hasValue, disabled: Boolean(disabled) }}>
+        <SelectPrimitive.Root
+          {...props}
+          disabled={disabled}
+          value={value}
+          defaultValue={defaultValue}
+          onValueChange={(next) => {
+            if (value === undefined) setInternalValue(next);
+            onValueChange?.(next);
+          }}
+          open={isOpen}
+          onOpenChange={(next) => {
+            if (open === undefined) setInternalOpen(next);
+            onOpenChange?.(next);
+          }}
+        />
+      </SelectFieldContext.Provider>
     </SelectOpenContext.Provider>
   );
 }
 
 const SelectGroup = SelectPrimitive.Group;
-const SelectValue = SelectPrimitive.Value;
+
+function SelectValue({
+  placeholder,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Value>) {
+  const { hasValue, disabled } = React.useContext(SelectFieldContext);
+  return (
+    <>
+      <SelectPrimitive.Value placeholder={placeholder} {...props} />
+      {hasValue && placeholder && !disabled ? (
+        <span aria-hidden className={fieldPlaceholderHintClassName}>
+          {placeholder}
+        </span>
+      ) : null}
+    </>
+  );
+}
 
 function SelectTrigger({
   className,
@@ -43,7 +85,7 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       className={cn(
         inputBaseClassName,
-        "items-center justify-between gap-2 text-left font-normal data-[placeholder]:text-muted [&>span]:truncate",
+        "relative items-center justify-between gap-2 text-left font-normal data-[placeholder]:text-muted [&>span]:truncate",
         className,
       )}
       {...props}
@@ -63,29 +105,44 @@ function SelectContent({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const open = React.useContext(SelectOpenContext);
+  // Keep the open menu mounted during its close animation, then swap to the hidden items.
+  const [wasOpen, setWasOpen] = React.useState(open);
+  const [keepMounted, setKeepMounted] = React.useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setKeepMounted(true);
+  }
+
+  if (!open && !keepMounted) {
+    // Mount the items in a hidden fragment while closed so the trigger can show the selected label.
+    return (
+      <SelectPrimitive.Content {...props} position={position} sideOffset={5}>
+        {children}
+      </SelectPrimitive.Content>
+    );
+  }
   return (
-    <AnimatePresence>
-      {open ? (
-        <SelectPrimitive.Portal key="select-portal" forceMount>
-          <SelectPrimitive.Content forceMount asChild position={position} sideOffset={5} {...props}>
-            <motion.div
-              initial={{ opacity: 0, y: -4, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -4, scale: 0.98 }}
-              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-              className={cn(
-                "relative z-[70] max-h-[min(22rem,var(--radix-select-content-available-height))] w-full min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[10px] border border-line bg-white text-ink shadow-hard-lg",
-                className,
-              )}
-            >
-              <SelectPrimitive.Viewport className="max-h-[inherit] overflow-y-auto p-1">
-                {children}
-              </SelectPrimitive.Viewport>
-            </motion.div>
-          </SelectPrimitive.Content>
-        </SelectPrimitive.Portal>
-      ) : null}
-    </AnimatePresence>
+    <SelectPrimitive.Portal forceMount>
+      <SelectPrimitive.Content forceMount asChild position={position} sideOffset={5} {...props}>
+        <motion.div
+          initial={{ opacity: 0, y: -4, scale: 0.98 }}
+          animate={open ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0, y: -4, scale: 0.98 }}
+          transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+          onAnimationComplete={() => {
+            if (!open) setKeepMounted(false);
+          }}
+          className={cn(
+            "relative z-[70] max-h-[min(22rem,var(--radix-select-content-available-height))] w-full min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[10px] border border-line bg-white text-ink shadow-hard-lg",
+            !open && "pointer-events-none",
+            className,
+          )}
+        >
+          <SelectPrimitive.Viewport className="max-h-[inherit] overflow-y-auto p-1">
+            {children}
+          </SelectPrimitive.Viewport>
+        </motion.div>
+      </SelectPrimitive.Content>
+    </SelectPrimitive.Portal>
   );
 }
 

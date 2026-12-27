@@ -244,7 +244,7 @@ export function ReportsView() {
             <div className="space-y-1.5">
               <Label htmlFor="rpt-qc">QC employee</Label>
               <Select
-                value={filter.qcBy === "" ? ALL : filter.qcBy}
+                value={filter.qcBy}
                 onValueChange={(value) => update("qcBy", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="rpt-qc">
@@ -263,7 +263,7 @@ export function ReportsView() {
             <div className="space-y-1.5">
               <Label htmlFor="rpt-supplier">Supplier</Label>
               <Select
-                value={filter.supplier === "" ? ALL : filter.supplier}
+                value={filter.supplier}
                 onValueChange={(value) => update("supplier", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="rpt-supplier">
@@ -282,7 +282,7 @@ export function ReportsView() {
             <div className="space-y-1.5">
               <Label htmlFor="rpt-product">Product</Label>
               <Select
-                value={filter.product === "" ? ALL : filter.product}
+                value={filter.product}
                 onValueChange={(value) => update("product", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="rpt-product">
@@ -301,7 +301,7 @@ export function ReportsView() {
             <div className="space-y-1.5">
               <Label htmlFor="rpt-collection">Collection</Label>
               <Select
-                value={filter.collection === "" ? ALL : filter.collection}
+                value={filter.collection}
                 onValueChange={(value) => update("collection", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="rpt-collection">
@@ -320,7 +320,7 @@ export function ReportsView() {
             <div className="space-y-1.5">
               <Label htmlFor="rpt-status">Record status</Label>
               <Select
-                value={filter.status === "" ? ALL : filter.status}
+                value={filter.status}
                 onValueChange={(value) => update("status", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="rpt-status">
@@ -339,7 +339,7 @@ export function ReportsView() {
             <div className="space-y-1.5">
               <Label htmlFor="rpt-decision">Final decision</Label>
               <Select
-                value={filter.finalDecision === "" ? ALL : filter.finalDecision}
+                value={filter.finalDecision}
                 onValueChange={(value) => update("finalDecision", value === ALL ? "" : value)}
               >
                 <SelectTrigger id="rpt-decision">

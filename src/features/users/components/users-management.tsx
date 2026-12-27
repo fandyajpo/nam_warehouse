@@ -512,7 +512,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
           <div className="w-[150px] space-y-1.5">
             <Label htmlFor="user-role-filter">Role</Label>
             <Select
-              value={roleFilter === "" ? ALL : roleFilter}
+              value={roleFilter}
               onValueChange={(value) => {
                 clearSelection();
                 setRoleFilter(value === ALL ? "" : value);
@@ -535,7 +535,7 @@ export function UsersManagement({ actor }: { actor: Actor }) {
           <div className="w-[150px] space-y-1.5">
             <Label htmlFor="user-status-filter">Status</Label>
             <Select
-              value={statusFilter === "" ? ALL : statusFilter}
+              value={statusFilter}
               onValueChange={(value) => {
                 clearSelection();
                 setStatusFilter(value === ALL ? "" : value);
