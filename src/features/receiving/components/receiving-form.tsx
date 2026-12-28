@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import {
   ArrowLeft,
   Check,
@@ -179,7 +179,7 @@ export function ReceivingForm({
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     setValue,
     setError,
     getValues,
@@ -203,15 +203,15 @@ export function ReceivingForm({
     return list;
   }, [employeesQuery.data, record]);
 
-  const qcByValue = watch("qcBy");
-  const totalRaw = watch("totalReceived");
-  const passRaw = watch("passQuantity");
-  const reworkRaw = watch("reworkQuantity");
-  const rejectRaw = watch("rejectQuantity");
-  const finalDecisionValue = watch("finalDecision");
-  const checksValue = watch("checks");
-  const notesValue = watch("notes");
-  const receivingDateValue = watch("receivingDate");
+  const qcByValue = useWatch({ control, name: "qcBy" });
+  const totalRaw = useWatch({ control, name: "totalReceived" });
+  const passRaw = useWatch({ control, name: "passQuantity" });
+  const reworkRaw = useWatch({ control, name: "reworkQuantity" });
+  const rejectRaw = useWatch({ control, name: "rejectQuantity" });
+  const finalDecisionValue = useWatch({ control, name: "finalDecision" });
+  const checksValue = useWatch({ control, name: "checks" });
+  const notesValue = useWatch({ control, name: "notes" });
+  const receivingDateValue = useWatch({ control, name: "receivingDate" });
 
   const total = safeNumber(totalRaw);
   const summary = {
