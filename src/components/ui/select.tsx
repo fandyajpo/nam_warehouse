@@ -9,50 +9,24 @@ import { fieldPlaceholderHintClassName, inputBaseClassName } from "./input";
 
 const SelectOpenContext = React.createContext(false);
 
-interface SelectFieldContextValue {
-  hasValue: boolean;
-  disabled: boolean;
-}
-
-const SelectFieldContext = React.createContext<SelectFieldContextValue>({
-  hasValue: false,
-  disabled: false,
-});
-
 function Select({
   open,
   defaultOpen,
   onOpenChange,
-  value,
-  defaultValue,
-  onValueChange,
-  disabled,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
   const [internalOpen, setInternalOpen] = React.useState(defaultOpen ?? false);
-  const [internalValue, setInternalValue] = React.useState(defaultValue);
   const isOpen = open ?? internalOpen;
-  const currentValue = value !== undefined ? value : internalValue;
-  const hasValue = currentValue !== undefined && currentValue !== null && currentValue !== "";
   return (
     <SelectOpenContext.Provider value={isOpen}>
-      <SelectFieldContext.Provider value={{ hasValue, disabled: Boolean(disabled) }}>
-        <SelectPrimitive.Root
-          {...props}
-          disabled={disabled}
-          value={value}
-          defaultValue={defaultValue}
-          onValueChange={(next) => {
-            if (value === undefined) setInternalValue(next);
-            onValueChange?.(next);
-          }}
-          open={isOpen}
-          onOpenChange={(next) => {
-            if (open === undefined) setInternalOpen(next);
-            onOpenChange?.(next);
-          }}
-        />
-      </SelectFieldContext.Provider>
+      <SelectPrimitive.Root
+        {...props}
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (open === undefined) setInternalOpen(next);
+          onOpenChange?.(next);
+        }}
+      />
     </SelectOpenContext.Provider>
   );
 }
@@ -63,12 +37,17 @@ function SelectValue({
   placeholder,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Value>) {
-  const { hasValue, disabled } = React.useContext(SelectFieldContext);
   return (
     <>
       <SelectPrimitive.Value placeholder={placeholder} {...props} />
-      {hasValue && placeholder && !disabled ? (
-        <span aria-hidden className={fieldPlaceholderHintClassName}>
+      {placeholder ? (
+        <span
+          aria-hidden
+          className={cn(
+            fieldPlaceholderHintClassName,
+            "group-data-[placeholder]:hidden group-data-[disabled]:hidden",
+          )}
+        >
           {placeholder}
         </span>
       ) : null}
@@ -85,7 +64,7 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       className={cn(
         inputBaseClassName,
-        "relative items-center justify-between gap-2 text-left font-normal data-[placeholder]:text-muted [&>span]:truncate",
+        "group relative items-center justify-between gap-2 text-left font-normal data-[placeholder]:text-muted [&>span]:truncate",
         className,
       )}
       {...props}
@@ -105,7 +84,7 @@ function SelectContent({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const open = React.useContext(SelectOpenContext);
-  // Keep the open menu mounted during its close animation, then swap to the hidden items.
+  // Keep the menu mounted during its close animation, then swap back to the hidden items.
   const [wasOpen, setWasOpen] = React.useState(open);
   const [keepMounted, setKeepMounted] = React.useState(open);
   if (open !== wasOpen) {
@@ -114,7 +93,7 @@ function SelectContent({
   }
 
   if (!open && !keepMounted) {
-    // Mount the items in a hidden fragment while closed so the trigger can show the selected label.
+    // Radix mounts only the items in a hidden fragment while closed, so the trigger shows the selected label.
     return (
       <SelectPrimitive.Content {...props} position={position} sideOffset={5}>
         {children}
@@ -133,7 +112,7 @@ function SelectContent({
           }}
           className={cn(
             "relative z-[70] max-h-[min(22rem,var(--radix-select-content-available-height))] w-full min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[10px] border border-line bg-white text-ink shadow-hard-lg",
-            !open && "pointer-events-none",
+            !open && "pointer-events-none!",
             className,
           )}
         >
