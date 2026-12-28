@@ -67,17 +67,18 @@ export function canViewRecord(user: PermissionUser, record: Pick<RecordAccess, "
 }
 
 /**
- * Records can be edited in any status by their creator / assigned QC operator
- * and by administrators. All QC data stays editable after submission.
+ * Records can be edited by their creator / assigned QC operator and by
+ * administrators while DRAFT or REOPENED. SUBMITTED records are read-only
+ * for everyone until an administrator reopens them.
  */
 export function canEditRecord(user: PermissionUser, record: RecordAccess): boolean {
   if (!isAccountUsable(user)) return false;
+  if (record.status === "SUBMITTED") return false;
   if (!canViewRecord(user, record)) return false;
   return isAdminRole(user.role) || isRecordOwner(user.id, record);
 }
 
 export function canSubmitRecord(user: PermissionUser, record: RecordAccess): boolean {
-  if (record.status === "SUBMITTED") return false;
   return canEditRecord(user, record);
 }
 
@@ -91,7 +92,7 @@ export function canDeleteRecords(role: Role): boolean {
   return isAdminRole(role);
 }
 
-/** Only administrators can roll a record back to an earlier version. */
+/** Only administrators can roll a draft or reopened record back to an earlier version. */
 export function canRollbackRecords(role: Role): boolean {
   return isAdminRole(role);
 }

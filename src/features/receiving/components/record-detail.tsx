@@ -387,7 +387,7 @@ export function RecordDetail({
         <DecisionBadge decision={record.finalDecision} />
         {record.status === "SUBMITTED" ? (
           <span className="text-xs text-muted">
-            Submitted. You can still edit the fields and inspection results at any time.
+            Submitted and locked. An admin can reopen it if a correction is needed.
           </span>
         ) : null}
         {record.status === "REOPENED" ? (
@@ -627,7 +627,8 @@ export function RecordDetail({
             </CardTitle>
             <CardDescription>
               What changed, when it changed, and who changed it. Administrators can roll back to an earlier
-              version. Only administrators can see this list.
+              version. A submitted record must be reopened before rollback. Only administrators can see this
+              list.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -646,7 +647,8 @@ export function RecordDetail({
                       ? snapshotChanges(previous, next, parameterLabels, userNames)
                       : [];
                   const reason = entry.action === "qc.reopened" && typeof next.reason === "string" ? next.reason : null;
-                  const canRestore = canRollback && restorableSnapshot(entry.oldValue) !== null;
+                  const canRestore =
+                    canRollback && record.status !== "SUBMITTED" && restorableSnapshot(entry.oldValue) !== null;
                   const detail = !reason && changes.length === 0 ? auditDetail(entry) : null;
                   return (
                     <li key={entry.id} className="flex gap-3">

@@ -741,6 +741,9 @@ export function createQcService({ db }: { db: Database }) {
 
     const existing = await loadRow(db, recordId);
     if (!existing) throw notFound("QC record not found.");
+    if (existing.status === "SUBMITTED") {
+      throw conflict("Reopen this submitted record before you roll it back.", "RECORD_LOCKED");
+    }
 
     const [entry] = await db
       .select({ oldValue: auditLogs.oldValue })

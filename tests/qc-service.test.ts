@@ -331,13 +331,15 @@ describe("draft editing, submission validation, read-only state and reopening", 
     expect(submitted.status).toBe("SUBMITTED");
     expect(submitted.submittedAt).not.toBeNull();
     expect(submitted.finalDecision).toBe("PARTIAL_PASS");
-    expect(submitted.permissions).toEqual({ canEdit: true, canSubmit: false, canReopen: false });
+    expect(submitted.permissions).toEqual({ canEdit: false, canSubmit: false, canReopen: false });
     expect(ready.supplier).toBe("PT Kulit Nusantara");
     // Submitting your own record sends no notification to yourself.
     expect(ctx.emails).toHaveLength(0);
+    const adminView = await qc.getRecord(asActor(admin), draft.id);
+    expect(adminView.permissions).toEqual({ canEdit: false, canSubmit: false, canReopen: true });
   });
 
-  it("keeps submitted records editable and allows only audited admin reopen", async () => {
+  it("keeps submitted records read-only for everyone and allows only audited admin reopen", async () => {
     const created = await qc.createRecord(
       asActor(employee1),
       recordInput({ receivingDate: "2026-02-13", supplier: "PT Kulit Nusantara" }),
@@ -345,20 +347,22 @@ describe("draft editing, submission validation, read-only state and reopening", 
     const submitted = await qc.submitRecord(asActor(employee1), created.id);
     expect(submitted.status).toBe("SUBMITTED");
 
-    const editedByOwner = await qc.updateRecord(
-      asActor(employee1),
-      created.id,
-      inputFromDetail(submitted, { supplier: "Changed" }),
+    const ownerEdit = await captureAppError(
+      qc.updateRecord(
+        asActor(employee1),
+        created.id,
+        inputFromDetail(submitted, { supplier: "Changed" }),
+      ),
     );
-    expect(editedByOwner.status).toBe("SUBMITTED");
-    expect(editedByOwner.supplier).toBe("Changed");
-    const editedByAdmin = await qc.updateRecord(
-      asActor(admin),
-      created.id,
-      inputFromDetail(editedByOwner, { supplier: "Changed by admin" }),
+    expect(ownerEdit).toMatchObject({ status: 403, code: "FORBIDDEN" });
+    const adminEdit = await captureAppError(
+      qc.updateRecord(
+        asActor(admin),
+        created.id,
+        inputFromDetail(submitted, { supplier: "Changed by admin" }),
+      ),
     );
-    expect(editedByAdmin.status).toBe("SUBMITTED");
-    expect(editedByAdmin.supplier).toBe("Changed by admin");
+    expect(adminEdit).toMatchObject({ status: 403, code: "FORBIDDEN" });
     expect(await captureAppError(qc.submitRecord(asActor(employee1), created.id))).toMatchObject({
       status: 409,
       code: "RECORD_ALREADY_SUBMITTED",
@@ -532,29 +536,37 @@ describe("record rollback and deletion", () => {
     });
   });
 
-  it("keeps a submitted record SUBMITTED after an admin rollback", async () => {
+  it("blocks rollback on a submitted record until an admin reopens it", async () => {
     const created = await qc.createRecord(
       asActor(employee1),
       recordInput({ receivingDate: "2026-06-02", supplier: "PT Submit", product: "Tas" }),
     );
-    const submitted = await qc.submitRecord(asActor(employee1), created.id);
-    expect(submitted.status).toBe("SUBMITTED");
-
     const edited = await qc.updateRecord(
       asActor(admin),
       created.id,
-      inputFromDetail(submitted, { supplier: "PT Salah Setelah Submit" }),
+      inputFromDetail(created, { supplier: "PT Salah Sebelum Submit" }),
     );
-    expect(edited.status).toBe("SUBMITTED");
+    expect(edited.status).toBe("DRAFT");
+    const submitted = await qc.submitRecord(asActor(employee1), created.id);
+    expect(submitted.status).toBe("SUBMITTED");
 
     const history = await qc.getRecordHistory(asActor(admin), created.id);
     const editEntry = history.find((entry) => entry.action === "qc.updated");
+    expect(
+      await captureAppError(
+        qc.rollbackRecord(asActor(admin), created.id, { auditId: editEntry?.id ?? "" }),
+      ),
+    ).toMatchObject({ status: 409, code: "RECORD_LOCKED" });
+    const locked = await qc.getRecord(asActor(admin), created.id);
+    expect(locked.status).toBe("SUBMITTED");
+    expect(locked.supplier).toBe("PT Salah Sebelum Submit");
+
+    await qc.reopenRecord(asActor(admin), created.id, { reason: "Recheck before rollback" });
     const rolledBack = await qc.rollbackRecord(asActor(admin), created.id, {
       auditId: editEntry?.id ?? "",
     });
     expect(rolledBack.supplier).toBe("PT Submit");
-    expect(rolledBack.status).toBe("SUBMITTED");
-    expect(rolledBack.submittedAt).not.toBeNull();
+    expect(rolledBack.status).toBe("REOPENED");
 
     const after = await qc.getRecordHistory(asActor(admin), created.id);
     expect(after.some((entry) => entry.action === "qc.rolled_back")).toBe(true);

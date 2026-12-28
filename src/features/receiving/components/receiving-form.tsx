@@ -359,7 +359,7 @@ export function ReceivingForm({
         description={
           mode === "create"
             ? "Fill in the receiving and QC inspection form. You can save a draft at any time. Submit when all required fields are complete."
-            : "Update the record and save. All fields and inspection results stay editable, even after submission. Every edit is saved in the record history."
+            : "Update the record and save. Draft and reopened records stay editable. Submitted records lock until an admin reopens them. Every edit is saved in the record history."
         }
         actions={
           <Button asChild variant="outline">
