@@ -31,7 +31,9 @@ export function recordDuplicateKey(input: {
   receivingDate: string;
   supplier: string;
   product: string;
-  collection?: string | null;
+  category?: string | null;
+  color?: string | null;
+  size?: string | null;
   totalReceived: number;
   receivedBy: string;
 }): string {
@@ -39,7 +41,9 @@ export function recordDuplicateKey(input: {
     input.receivingDate,
     normalizeDuplicateText(input.supplier),
     normalizeDuplicateText(input.product),
-    normalizeDuplicateText(input.collection),
+    normalizeDuplicateText(input.category),
+    normalizeDuplicateText(input.color),
+    normalizeDuplicateText(input.size),
     String(input.totalReceived),
     normalizeDuplicateText(input.receivedBy),
   ].join("|");
@@ -78,7 +82,9 @@ export function createRecordImportService({ db }: { db: Database }) {
         receivingDate: receivingRecords.receivingDate,
         supplier: receivingRecords.supplier,
         product: receivingRecords.product,
-        collection: receivingRecords.collection,
+        category: receivingRecords.category,
+        color: receivingRecords.color,
+        size: receivingRecords.size,
         totalReceived: receivingRecords.totalReceived,
         receivedBy: receivingRecords.receivedBy,
       })

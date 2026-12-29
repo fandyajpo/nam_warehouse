@@ -24,7 +24,7 @@ export function recordFilterConditions(actor: Actor, filter: AnalyticsFilter): S
   if (filter.dateTo) conditions.push(lte(receivingRecords.receivingDate, filter.dateTo));
   if (filter.supplier) conditions.push(eq(receivingRecords.supplier, filter.supplier));
   if (filter.product) conditions.push(eq(receivingRecords.product, filter.product));
-  if (filter.collection) conditions.push(eq(receivingRecords.collection, filter.collection));
+  if (filter.category) conditions.push(eq(receivingRecords.category, filter.category));
   if (filter.status) conditions.push(eq(receivingRecords.status, filter.status));
   if (filter.finalDecision) conditions.push(eq(receivingRecords.finalDecision, filter.finalDecision));
   // "My records" and "Unassigned" work for every role. Other employee ids are

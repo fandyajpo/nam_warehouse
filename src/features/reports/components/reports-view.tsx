@@ -63,7 +63,7 @@ const EMPTY_FILTERS: ReportFilters = {
   qcBy: "",
   supplier: "",
   product: "",
-  collection: "",
+  category: "",
   status: "",
   finalDecision: "",
 };
@@ -75,7 +75,9 @@ const REPORT_COLUMN_VISIBILITY: Record<string, string> = {
   qcBy: "hidden md:table-cell",
   defectRate: "hidden md:table-cell",
   rejectRate: "hidden md:table-cell",
-  collection: "hidden lg:table-cell",
+  category: "hidden lg:table-cell",
+  color: "hidden lg:table-cell",
+  size: "hidden lg:table-cell",
   submitted: "hidden lg:table-cell",
   totalReceived: "hidden lg:table-cell",
   issues: "hidden lg:table-cell",
@@ -299,19 +301,19 @@ export function ReportsView() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="rpt-collection">Collection</Label>
+              <Label htmlFor="rpt-category">Category</Label>
               <Select
-                value={filter.collection}
-                onValueChange={(value) => update("collection", value === ALL ? "" : value)}
+                value={filter.category}
+                onValueChange={(value) => update("category", value === ALL ? "" : value)}
               >
-                <SelectTrigger id="rpt-collection">
-                  <SelectValue placeholder="All collections" />
+                <SelectTrigger id="rpt-category">
+                  <SelectValue placeholder="All categories" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL}>All collections</SelectItem>
-                  {(options?.collections ?? []).map((collection) => (
-                    <SelectItem key={collection} value={collection}>
-                      {collection}
+                  <SelectItem value={ALL}>All categories</SelectItem>
+                  {(options?.categories ?? []).map((category) => (
+                    <SelectItem key={category} value={category}>
+                      {category}
                     </SelectItem>
                   ))}
                 </SelectContent>

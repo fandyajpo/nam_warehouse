@@ -124,14 +124,16 @@ const columns = columnHelper.columns([
   }),
   columnHelper.accessor("product", {
     header: "Product",
-    cell: (info) => (
-      <span>
-        <span className="block">{info.getValue()}</span>
-        {info.row.original.collection ? (
-          <span className="block text-xs text-muted">{info.row.original.collection}</span>
-        ) : null}
-      </span>
-    ),
+    cell: (info) => {
+      const { category, color, size } = info.row.original;
+      const details = [category, color, size].filter(Boolean).join(" · ");
+      return (
+        <span>
+          <span className="block">{info.getValue()}</span>
+          {details ? <span className="block text-xs text-muted">{details}</span> : null}
+        </span>
+      );
+    },
   }),
   columnHelper.accessor("totalReceived", {
     header: "Received",
@@ -184,7 +186,7 @@ interface ListFilters {
   qcBy: string;
   supplier: string;
   product: string;
-  collection: string;
+  category: string;
   status: string;
   finalDecision: string;
 }
@@ -195,7 +197,7 @@ const EMPTY_FILTERS: ListFilters = {
   qcBy: "",
   supplier: "",
   product: "",
-  collection: "",
+  category: "",
   status: "",
   finalDecision: "",
 };
@@ -228,7 +230,7 @@ export function ReceivingList({ actor }: { actor: Actor }) {
       qcBy: filters.qcBy || undefined,
       supplier: filters.supplier || undefined,
       product: filters.product || undefined,
-      collection: filters.collection || undefined,
+      category: filters.category || undefined,
       status: filters.status || undefined,
       finalDecision: filters.finalDecision || undefined,
       sortBy,
@@ -530,19 +532,19 @@ export function ReceivingList({ actor }: { actor: Actor }) {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="flt-collection">Collection</Label>
+              <Label htmlFor="flt-category">Category</Label>
               <Select
-                value={filters.collection}
-                onValueChange={(value) => updateFilter("collection", value === ALL ? "" : value)}
+                value={filters.category}
+                onValueChange={(value) => updateFilter("category", value === ALL ? "" : value)}
               >
-                <SelectTrigger id="flt-collection">
-                  <SelectValue placeholder="All collections" />
+                <SelectTrigger id="flt-category">
+                  <SelectValue placeholder="All categories" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL}>All collections</SelectItem>
-                  {(options?.collections ?? []).map((collection) => (
-                    <SelectItem key={collection} value={collection}>
-                      {collection}
+                  <SelectItem value={ALL}>All categories</SelectItem>
+                  {(options?.categories ?? []).map((category) => (
+                    <SelectItem key={category} value={category}>
+                      {category}
                     </SelectItem>
                   ))}
                 </SelectContent>

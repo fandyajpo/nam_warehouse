@@ -22,6 +22,27 @@
       "when": 1798278065529,
       "tag": "0002_military_anthem",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798526295376,
+      "tag": "0003_handy_the_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798527184806,
+      "tag": "0004_sturdy_aaron_stack",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798529342563,
+      "tag": "0005_product_sizes",
+      "breakpoints": true
     }
   ]
 }

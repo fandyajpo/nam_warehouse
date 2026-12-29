@@ -225,7 +225,6 @@ describe("saved parameters in reports", () => {
       receivingDate: "2026-06-01",
       supplier: "PT Warna",
       product: "Tas Kulit",
-      collection: "Uji",
       totalReceived: 4,
       receivedBy: "Rina",
       notes: "Issue note label check.",

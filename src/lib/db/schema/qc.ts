@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { FinalDecision, ParameterKey, RecordStatus } from "@/types/domain";
+import type { FinalDecision, ParameterKey, ProductOptionKind, RecordStatus } from "@/types/domain";
 import { user } from "./auth";
 
 export const receivingSequences = sqliteTable("receiving_sequences", {
@@ -17,7 +17,9 @@ export const receivingRecords = sqliteTable(
     receivingDate: text("receiving_date").notNull(),
     supplier: text("supplier").notNull(),
     product: text("product").notNull(),
-    collection: text("collection"),
+    category: text("category"),
+    color: text("color"),
+    size: text("size"),
     totalReceived: integer("total_received").notNull(),
     /** Name of the person who physically received the goods. */
     receivedBy: text("received_by").notNull(),
@@ -97,6 +99,38 @@ export const qcChecks = sqliteTable(
       sql`${t.parameterKey} IN ('material_leather', 'color', 'size_dimension', 'shape_structure', 'stitching_thread', 'hardware_function', 'suede_transfer_powder', 'scratch_surface', 'hair_on_fur', 'mold_moisture')`,
     ),
     check("qc_checks_result_valid", sql`${t.result} IN ('OK', 'ISSUE')`),
+  ],
+);
+
+export const productOptions = sqliteTable(
+  "product_options",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").$type<ProductOptionKind>().notNull(),
+    name: text("name").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("product_options_kind_name_unique").on(t.kind, t.name),
+    check("product_options_kind_valid", sql`${t.kind} IN ('category', 'color')`),
+  ],
+);
+
+export const productSizes = sqliteTable(
+  "product_sizes",
+  {
+    id: text("id").primaryKey(),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => productOptions.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("product_sizes_category_name_unique").on(t.categoryId, t.name),
+    index("product_sizes_category_idx").on(t.categoryId),
   ],
 );
 

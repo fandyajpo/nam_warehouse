@@ -28,6 +28,9 @@ export const optionalTrimmed = (max: number) =>
     .optional()
     .transform((value) => (value && value.length > 0 ? value : undefined));
 
+const optionNameSchema = optionalTrimmed(40);
+const sizeSchema = optionNameSchema;
+
 export const quantitySummaryInputSchema = z.object({
   passQuantity: quantitySchema.default(0),
   reworkQuantity: quantitySchema.default(0),
@@ -50,7 +53,9 @@ export const receivingRecordInputSchema = z
     receivingDate: receivingDateSchema,
     supplier: z.string().trim().min(2, "Supplier or production is required.").max(150),
     product: z.string().trim().min(2, "Product is required.").max(150),
-    collection: optionalTrimmed(150),
+    category: optionNameSchema,
+    color: optionNameSchema,
+    size: sizeSchema.optional(),
     totalReceived: quantitySchema,
     receivedBy: z.string().trim().min(2, "Received by is required.").max(150),
     qcBy: z
@@ -120,7 +125,7 @@ export const recordListQuerySchema = z.object({
   qcBy: z.string().trim().min(1).optional(),
   supplier: z.string().trim().max(150).optional(),
   product: z.string().trim().max(150).optional(),
-  collection: z.string().trim().max(150).optional(),
+  category: z.string().trim().max(60).optional(),
   status: z.enum(RECORD_STATUSES).optional(),
   finalDecision: z.enum(FINAL_DECISIONS).optional(),
   sortBy: z.enum(RECORD_SORT_FIELDS).default("receivingDate"),
@@ -137,7 +142,7 @@ export const analyticsFilterSchema = z.object({
   qcBy: z.string().trim().min(1).optional(),
   supplier: z.string().trim().max(150).optional(),
   product: z.string().trim().max(150).optional(),
-  collection: z.string().trim().max(150).optional(),
+  category: z.string().trim().max(60).optional(),
   status: z.enum(RECORD_STATUSES).optional(),
   finalDecision: z.enum(FINAL_DECISIONS).optional(),
 });

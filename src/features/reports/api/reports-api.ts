@@ -8,7 +8,7 @@ export interface ReportFilters {
   qcBy: string;
   supplier: string;
   product: string;
-  collection: string;
+  category: string;
   status: string;
   finalDecision: string;
 }
@@ -20,7 +20,7 @@ export function reportFilterParams(filter: ReportFilters): Record<string, QueryV
     qcBy: filter.qcBy || undefined,
     supplier: filter.supplier || undefined,
     product: filter.product || undefined,
-    collection: filter.collection || undefined,
+    category: filter.category || undefined,
     status: filter.status || undefined,
     finalDecision: filter.finalDecision || undefined,
   };

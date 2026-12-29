@@ -70,7 +70,7 @@ export function createReportService({ db }: { db: Database }) {
     }
     if (filter.supplier) lines.push(`Supplier: ${filter.supplier}`);
     if (filter.product) lines.push(`Product: ${filter.product}`);
-    if (filter.collection) lines.push(`Collection: ${filter.collection}`);
+    if (filter.category) lines.push(`Category: ${filter.category}`);
     if (filter.status) lines.push(`Status: ${RECORD_STATUS_META[filter.status].label}`);
     if (filter.finalDecision) {
       lines.push(`Final decision: ${FINAL_DECISION_META[filter.finalDecision].label}`);
@@ -90,7 +90,7 @@ export function createReportService({ db }: { db: Database }) {
       ...(query.qcBy ? { qcBy: query.qcBy } : {}),
       ...(query.supplier ? { supplier: query.supplier } : {}),
       ...(query.product ? { product: query.product } : {}),
-      ...(query.collection ? { collection: query.collection } : {}),
+      ...(query.category ? { category: query.category } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.finalDecision ? { finalDecision: query.finalDecision } : {}),
     };
@@ -286,7 +286,9 @@ export function createReportService({ db }: { db: Database }) {
         receivingDate: receivingRecords.receivingDate,
         supplier: receivingRecords.supplier,
         product: receivingRecords.product,
-        collection: receivingRecords.collection,
+        category: receivingRecords.category,
+        color: receivingRecords.color,
+        size: receivingRecords.size,
         qcByName: qcUser.name,
         createdByName: creatorUser.name,
         totalReceived: receivingRecords.totalReceived,
@@ -343,7 +345,9 @@ export function createReportService({ db }: { db: Database }) {
         { key: "receivingDate", label: "Date" },
         { key: "supplier", label: "Supplier" },
         { key: "product", label: "Product" },
-        { key: "collection", label: "Collection" },
+        { key: "category", label: "Category" },
+        { key: "color", label: "Color" },
+        { key: "size", label: "Size" },
         { key: "qcBy", label: "QC By" },
         { key: "totalReceived", label: "Total", align: "right" },
         { key: "pass", label: "PASS", align: "right" },
@@ -358,7 +362,9 @@ export function createReportService({ db }: { db: Database }) {
         receivingDate: row.receivingDate,
         supplier: row.supplier,
         product: row.product,
-        collection: row.collection ?? "—",
+        category: row.category ?? "—",
+        color: row.color ?? "—",
+        size: row.size ?? "—",
         qcBy: row.qcByName ?? "—",
         totalReceived: row.totalReceived,
         pass: row.passQuantity,

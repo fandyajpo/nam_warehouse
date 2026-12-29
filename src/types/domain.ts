@@ -11,6 +11,9 @@ export type RecordStatus = (typeof RECORD_STATUSES)[number];
 export const QC_FILTER_MINE = "mine";
 export const QC_FILTER_UNASSIGNED = "unassigned";
 
+export const PRODUCT_OPTION_KINDS = ["category", "color"] as const;
+export type ProductOptionKind = (typeof PRODUCT_OPTION_KINDS)[number];
+
 export const CHECK_RESULTS = ["OK", "ISSUE"] as const;
 export type CheckResult = (typeof CHECK_RESULTS)[number];
 

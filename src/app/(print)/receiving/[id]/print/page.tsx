@@ -81,7 +81,9 @@ export default async function ReceivingPrintPage({
             <PrintField label="Receiving date" value={formatDate(record.receivingDate)} />
             <PrintField label="Supplier / Production" value={record.supplier} />
             <PrintField label="Product" value={record.product} />
-            <PrintField label="Collection" value={record.collection ?? "—"} />
+            <PrintField label="Category" value={record.category ?? "—"} />
+            <PrintField label="Color" value={record.color ?? "—"} />
+            <PrintField label="Size" value={record.size ?? "—"} />
             <PrintField label="Total received quantity" value={formatNumber(record.totalReceived)} />
             <PrintField label="Received by" value={record.receivedBy} />
             <PrintField label="QC by" value={record.qcBy?.name ?? "—"} />

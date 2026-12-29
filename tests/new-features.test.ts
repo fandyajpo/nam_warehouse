@@ -132,9 +132,9 @@ describe("CSV import", () => {
   it("creates valid rows as DRAFT and reports failed lines", async () => {
     const service = createRecordImportService({ db: ctx.db });
     const csv =
-      "receiving_date,supplier,product,collection,total_received,received_by,qc_by_email,pass,rework,reject,final_decision,notes\n" +
-      `2026-02-01,PT Import,Lune Bag,Classic,50,Rina,${employee.email},45,5,0,PARTIAL_PASS,Imported row\n` +
-      "2026-02-02,PT Import,Bad Row,,10,Rina,nobody@heartwood.test,10,0,0,PASS,\n";
+      "receiving_date,supplier,product,category,color,size,total_received,received_by,qc_by_email,pass,rework,reject,final_decision,notes\n" +
+      `2026-02-01,PT Import,Lune Bag,BAG,BROWN,M,50,Rina,${employee.email},45,5,0,PARTIAL_PASS,Imported row\n` +
+      "2026-02-02,PT Import,Bad Row,,,,10,Rina,nobody@heartwood.test,10,0,0,PASS,\n";
     const result = await service.importRecords(asActor(admin), { csv });
     expect(result.total).toBe(2);
     expect(result.created).toBe(1);
@@ -154,9 +154,9 @@ describe("CSV import", () => {
   it("skips rows that duplicate an existing record or another row in the same file", async () => {
     const service = createRecordImportService({ db: ctx.db });
     const csv =
-      "receiving_date,supplier,product,collection,total_received,received_by,pass,rework,reject,final_decision\n" +
-      "2026-03-01,PT Duplikat,Kulit Tas,,20,Rina,20,0,0,PASS\n" +
-      "2026-03-01,pt duplikat,kulit tas,,20,Rina,20,0,0,PASS\n";
+      "receiving_date,supplier,product,total_received,received_by,pass,rework,reject,final_decision\n" +
+      "2026-03-01,PT Duplikat,Kulit Tas,20,Rina,20,0,0,PASS\n" +
+      "2026-03-01,pt duplikat,kulit tas,20,Rina,20,0,0,PASS\n";
     const first = await service.importRecords(asActor(admin), { csv });
     expect(first.created).toBe(1);
     expect(first.skipped).toBe(1);
@@ -165,9 +165,9 @@ describe("CSV import", () => {
 
     const rerun = await service.importRecords(asActor(admin), {
       csv:
-        "receiving_date,supplier,product,collection,total_received,received_by,pass,rework,reject,final_decision\n" +
-        "2026-03-01,PT Duplikat,Kulit Tas,,20,Rina,20,0,0,PASS\n" +
-        "2026-03-02,PT Duplikat,Baru,,5,Rina,5,0,0,PASS\n",
+        "receiving_date,supplier,product,total_received,received_by,pass,rework,reject,final_decision\n" +
+        "2026-03-01,PT Duplikat,Kulit Tas,20,Rina,20,0,0,PASS\n" +
+        "2026-03-02,PT Duplikat,Baru,5,Rina,5,0,0,PASS\n",
     });
     expect(rerun.created).toBe(1);
     expect(rerun.skipped).toBe(1);

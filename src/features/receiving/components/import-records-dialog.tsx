@@ -3,8 +3,9 @@
 import { useMemo, useState, type ChangeEvent } from "react";
 import { Download, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { CSV_TEMPLATE, parseReceivingCsv } from "@/features/receiving/csv";
+import { buildRecordCsvTemplate, parseReceivingCsv } from "@/features/receiving/csv";
 import { useImportRecords } from "@/features/receiving/hooks/use-import-records";
+import { useProductOptions } from "@/features/product-options/hooks/use-product-options";
 import type { ImportReceivingRecordsResult } from "@/features/receiving/api/receiving-api";
 import { getApiErrorMessage } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
@@ -72,6 +73,17 @@ export function ImportRecordsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const importMutation = useImportRecords();
+  const productOptionsQuery = useProductOptions();
+  const templateCsv = useMemo(() => {
+    const data = productOptionsQuery.data;
+    const category = data?.categories[0];
+    const size = category ? data?.sizes.find((item) => item.categoryId === category.id) : undefined;
+    return buildRecordCsvTemplate({
+      category: category?.name,
+      color: data?.colors[0]?.name,
+      size: size?.name,
+    });
+  }, [productOptionsQuery.data]);
   const [csvText, setCsvText] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -115,7 +127,7 @@ export function ImportRecordsDialog({
   }
 
   function downloadTemplate() {
-    const blob = new Blob([CSV_TEMPLATE], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([templateCsv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -226,7 +238,8 @@ export function ImportRecordsDialog({
             />
             <p className="text-[11px] leading-relaxed text-muted">
               Required columns: receiving_date, supplier, product, total_received, received_by, pass, rework,
-              reject. Optional: collection, qc_by_email, final_decision, notes. Dates use YYYY-MM-DD.
+              reject. Optional: category, color, size, qc_by_email, final_decision, notes. The template uses
+              the current category, color, and size values. Dates use YYYY-MM-DD.
             </p>
           </div>
 

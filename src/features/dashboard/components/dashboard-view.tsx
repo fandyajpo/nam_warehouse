@@ -51,7 +51,7 @@ interface FilterState {
   qcBy: string;
   supplier: string;
   product: string;
-  collection: string;
+  category: string;
   status: string;
   finalDecision: string;
 }
@@ -62,7 +62,7 @@ const EMPTY_FILTERS: FilterState = {
   qcBy: "",
   supplier: "",
   product: "",
-  collection: "",
+  category: "",
   status: "",
   finalDecision: "",
 };
@@ -74,7 +74,7 @@ function toQuery(filter: FilterState): Record<string, QueryValue> {
     qcBy: filter.qcBy || undefined,
     supplier: filter.supplier || undefined,
     product: filter.product || undefined,
-    collection: filter.collection || undefined,
+    category: filter.category || undefined,
     status: filter.status || undefined,
     finalDecision: filter.finalDecision || undefined,
   };
@@ -306,12 +306,12 @@ export function DashboardView({ actor }: { actor: Actor }) {
                     options={(options?.products ?? []).map((value) => ({ value, label: value }))}
                   />
                   <SelectFilter
-                    id="dash-collection"
-                    label="Collection"
-                    value={filter.collection}
-                    onChange={(value) => update("collection", value)}
-                    placeholder="All collections"
-                    options={(options?.collections ?? []).map((value) => ({ value, label: value }))}
+                    id="dash-category"
+                    label="Category"
+                    value={filter.category}
+                    onChange={(value) => update("category", value)}
+                    placeholder="All categories"
+                    options={(options?.categories ?? []).map((value) => ({ value, label: value }))}
                   />
                   <SelectFilter
                     id="dash-status"

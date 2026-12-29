@@ -63,7 +63,9 @@ export interface ReceivingRecordListItem {
   receivingDate: string;
   supplier: string;
   product: string;
-  collection: string | null;
+  category: string | null;
+  color: string | null;
+  size: string | null;
   totalReceived: number;
   passQuantity: number;
   reworkQuantity: number;
@@ -100,7 +102,7 @@ export interface PagedRecords {
 export interface FilterOptions {
   suppliers: string[];
   products: string[];
-  collections: string[];
+  categories: string[];
   employees: Array<{ id: string; name: string }>;
 }
 
@@ -113,7 +115,9 @@ interface RawRecordRow {
   receivingDate: string;
   supplier: string;
   product: string;
-  collection: string | null;
+  category: string | null;
+  color: string | null;
+  size: string | null;
   totalReceived: number;
   receivedBy: string;
   status: RecordStatus;
@@ -137,7 +141,9 @@ const recordSelection = {
   receivingDate: receivingRecords.receivingDate,
   supplier: receivingRecords.supplier,
   product: receivingRecords.product,
-  collection: receivingRecords.collection,
+  category: receivingRecords.category,
+  color: receivingRecords.color,
+  size: receivingRecords.size,
   totalReceived: receivingRecords.totalReceived,
   receivedBy: receivingRecords.receivedBy,
   status: receivingRecords.status,
@@ -162,7 +168,9 @@ function toListItem(row: RawRecordRow): ReceivingRecordListItem {
     receivingDate: row.receivingDate,
     supplier: row.supplier,
     product: row.product,
-    collection: row.collection,
+    category: row.category,
+    color: row.color,
+    size: row.size,
     totalReceived: row.totalReceived,
     passQuantity: row.passQuantity,
     reworkQuantity: row.reworkQuantity,
@@ -191,7 +199,9 @@ interface RecordSnapshot {
   receivingDate: string;
   supplier: string;
   product: string;
-  collection: string | null;
+  category: string | null;
+  color: string | null;
+  size: string | null;
   totalReceived: number;
   receivedBy: string;
   qcBy: string | null;
@@ -210,7 +220,9 @@ function snapshotFromInput(input: ReceivingRecordParsed, qcById: string | null):
     receivingDate: input.receivingDate,
     supplier: input.supplier,
     product: input.product,
-    collection: input.collection ?? null,
+    category: input.category ?? null,
+    color: input.color ?? null,
+    size: input.size ?? null,
     totalReceived: input.totalReceived,
     receivedBy: input.receivedBy,
     qcBy: qcById,
@@ -348,7 +360,9 @@ export function createQcService({ db }: { db: Database }) {
         receivingDate: input.receivingDate,
         supplier: input.supplier,
         product: input.product,
-        collection: input.collection ?? null,
+        category: input.category ?? null,
+        color: input.color ?? null,
+        size: input.size ?? null,
         totalReceived: input.totalReceived,
         receivedBy: input.receivedBy,
         createdBy: actor.id,
@@ -393,7 +407,9 @@ export function createQcService({ db }: { db: Database }) {
           receivingDate: input.receivingDate,
           supplier: input.supplier,
           product: input.product,
-          collection: input.collection ?? null,
+          category: input.category ?? null,
+          color: input.color ?? null,
+          size: input.size ?? null,
           totalReceived: input.totalReceived,
           createdBy: actor.id,
           qcBy: qcById,
@@ -622,7 +638,9 @@ export function createQcService({ db }: { db: Database }) {
       receivingDate: row.receivingDate,
       supplier: row.supplier,
       product: row.product,
-      collection: row.collection,
+      category: row.category,
+      color: row.color,
+      size: row.size,
       totalReceived: row.totalReceived,
       receivedBy: row.receivedBy,
       qcBy: row.qcById,
@@ -652,7 +670,9 @@ export function createQcService({ db }: { db: Database }) {
         receivingDate: next.receivingDate,
         supplier: next.supplier,
         product: next.product,
-        collection: next.collection,
+        category: next.category,
+        color: next.color,
+        size: next.size,
         totalReceived: next.totalReceived,
         receivedBy: next.receivedBy,
         qcBy: next.qcBy,
@@ -779,7 +799,9 @@ export function createQcService({ db }: { db: Database }) {
       receivingDate: raw.receivingDate,
       supplier: raw.supplier,
       product: raw.product,
-      collection: typeof raw.collection === "string" && raw.collection.length > 0 ? raw.collection : undefined,
+      category: typeof raw.category === "string" && raw.category.length > 0 ? raw.category : undefined,
+      color: typeof raw.color === "string" && raw.color.length > 0 ? raw.color : undefined,
+      size: typeof raw.size === "string" && raw.size.length > 0 ? raw.size : undefined,
       totalReceived: raw.totalReceived,
       receivedBy: raw.receivedBy,
       qcBy: typeof raw.qcBy === "string" && raw.qcBy.length > 0 ? raw.qcBy : null,
@@ -871,7 +893,7 @@ export function createQcService({ db }: { db: Database }) {
       ...(query.qcBy ? { qcBy: query.qcBy } : {}),
       ...(query.supplier ? { supplier: query.supplier } : {}),
       ...(query.product ? { product: query.product } : {}),
-      ...(query.collection ? { collection: query.collection } : {}),
+      ...(query.category ? { category: query.category } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.finalDecision ? { finalDecision: query.finalDecision } : {}),
     };
@@ -927,11 +949,11 @@ export function createQcService({ db }: { db: Database }) {
       .from(receivingRecords)
       .where(scopeWhere)
       .orderBy(asc(receivingRecords.product));
-    const collectionRows = await db
-      .selectDistinct({ collection: receivingRecords.collection })
+    const categoryRows = await db
+      .selectDistinct({ category: receivingRecords.category })
       .from(receivingRecords)
       .where(scopeWhere)
-      .orderBy(asc(receivingRecords.collection));
+      .orderBy(asc(receivingRecords.category));
     const employeeRows = (
       await db
         .selectDistinct({ id: qcUser.id, name: qcUser.name })
@@ -944,8 +966,8 @@ export function createQcService({ db }: { db: Database }) {
     return {
       suppliers: supplierRows.map((row) => row.supplier),
       products: productRows.map((row) => row.product),
-      collections: collectionRows
-        .map((row) => row.collection)
+      categories: categoryRows
+        .map((row) => row.category)
         .filter((value): value is string => typeof value === "string" && value.length > 0),
       employees: employeeRows,
     };

@@ -65,7 +65,9 @@ const SNAPSHOT_FIELD_LABELS: Array<[string, string]> = [
   ["receivingDate", "Receiving date"],
   ["supplier", "Supplier / production"],
   ["product", "Product"],
-  ["collection", "Collection"],
+  ["category", "Category"],
+  ["color", "Color"],
+  ["size", "Size"],
   ["totalReceived", "Total received"],
   ["receivedBy", "Received by"],
   ["qcBy", "QC by"],
@@ -323,7 +325,7 @@ export function RecordDetail({
         <PageHeader
           eyebrow="Receiving / QC record"
           title={record.receivingNumber}
-          description={`${record.supplier} · ${record.product}${record.collection ? ` · ${record.collection}` : ""} · Received ${formatDate(record.receivingDate)}`}
+          description={`${record.supplier} · ${record.product}${[record.category, record.color, record.size].filter(Boolean).map((value) => ` · ${value}`).join("")} · Received ${formatDate(record.receivingDate)}`}
           actions={
             <>
               {canDelete ? (
@@ -430,7 +432,9 @@ export function RecordDetail({
             <InfoItem label="Receiving date">{formatDate(record.receivingDate)}</InfoItem>
             <InfoItem label="Supplier / Production">{record.supplier}</InfoItem>
             <InfoItem label="Product">{record.product}</InfoItem>
-            <InfoItem label="Collection">{record.collection ?? "—"}</InfoItem>
+            <InfoItem label="Category">{record.category ?? "—"}</InfoItem>
+            <InfoItem label="Color">{record.color ?? "—"}</InfoItem>
+            <InfoItem label="Size">{record.size ?? "—"}</InfoItem>
             <InfoItem label="Total received quantity">
               <span className="tabular font-semibold">{formatNumber(record.totalReceived)}</span>
             </InfoItem>

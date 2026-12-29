@@ -10,7 +10,9 @@ export const CSV_TEMPLATE_HEADERS = [
   "receiving_date",
   "supplier",
   "product",
-  "collection",
+  "category",
+  "color",
+  "size",
   "total_received",
   "received_by",
   "qc_by_email",
@@ -21,7 +23,19 @@ export const CSV_TEMPLATE_HEADERS = [
   "notes",
 ] as const;
 
-export const CSV_TEMPLATE = `${CSV_TEMPLATE_HEADERS.join(",")}\n2026-01-15,PT Contoh Kulit,Leather Tote Bag,Classic,100,Rina,employee@company.com,90,8,2,PARTIAL_PASS,Imported from old spreadsheet\n`;
+export const CSV_TEMPLATE = buildRecordCsvTemplate();
+
+/** Build a CSV template. Uses the current option values when they are given. */
+export function buildRecordCsvTemplate(values?: {
+  category?: string | undefined;
+  color?: string | undefined;
+  size?: string | undefined;
+}): string {
+  const category = values?.category || "BAG";
+  const color = values?.color || "BROWN";
+  const size = values?.size || "M";
+  return `${CSV_TEMPLATE_HEADERS.join(",")}\n2026-01-15,PT Contoh Kulit,Leather Tote Bag,${category},${color},${size},100,Rina,employee@company.com,90,8,2,PARTIAL_PASS,Imported from old spreadsheet\n`;
+}
 
 const HEADER_ALIASES: Record<string, string> = {
   receiving_date: "receiving_date",
@@ -30,7 +44,10 @@ const HEADER_ALIASES: Record<string, string> = {
   supplier: "supplier",
   supplier_production: "supplier",
   product: "product",
-  collection: "collection",
+  category: "category",
+  color: "color",
+  colour: "color",
+  size: "size",
   total_received: "total_received",
   total: "total_received",
   received: "total_received",
@@ -59,7 +76,9 @@ export interface CsvRecordFields {
   receivingDate: string;
   supplier: string;
   product: string;
-  collection: string;
+  category: string;
+  color: string;
+  size: string;
   totalReceived: number;
   receivedBy: string;
   qcByEmail: string;
@@ -82,7 +101,9 @@ export function csvRowToRecordInput(row: CsvRecordFields): ReceivingRecordInput 
     receivingDate: row.receivingDate,
     supplier: row.supplier,
     product: row.product,
-    collection: row.collection.length > 0 ? row.collection : undefined,
+    category: row.category.trim().length > 0 ? row.category.trim() : undefined,
+    color: row.color.trim().length > 0 ? row.color.trim() : undefined,
+    size: row.size.trim().length > 0 ? row.size.trim() : undefined,
     totalReceived: row.totalReceived,
     receivedBy: row.receivedBy,
     notes: row.notes.length > 0 ? row.notes : undefined,
@@ -222,7 +243,9 @@ export function parseReceivingCsv(csvText: string): CsvParseResult {
     const receivingDate = value("receiving_date");
     const supplier = value("supplier");
     const product = value("product");
-    const collection = value("collection");
+    const category = value("category");
+    const color = value("color");
+    const size = value("size");
     const receivedBy = value("received_by");
     const qcByEmail = value("qc_by_email").toLowerCase();
     const notes = value("notes");
@@ -240,7 +263,9 @@ export function parseReceivingCsv(csvText: string): CsvParseResult {
       receivingDate,
       supplier,
       product,
-      collection,
+      category,
+      color,
+      size,
       totalReceived,
       receivedBy,
       qcByEmail,

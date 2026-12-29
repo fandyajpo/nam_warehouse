@@ -44,7 +44,9 @@ function input(overrides: Record<string, unknown> = {}): Record<string, unknown>
     receivingDate: "2026-02-01",
     supplier: "Alpha",
     product: "Bag",
-    collection: "Classic",
+    category: "BAG",
+    color: "BROWN",
+    size: "M",
     totalReceived: 10,
     receivedBy: "Rina",
     notes: "Standard inspection.",
@@ -91,7 +93,8 @@ beforeAll(async () => {
     input({
       supplier: "Alpha",
       product: "Shoe",
-      collection: "Sport",
+      category: "SHOES",
+      color: "BLACK",
       summary: { passQuantity: 6, reworkQuantity: 2, rejectQuantity: 2 },
       checks: checksWithColorIssue(),
       finalDecision: "PARTIAL_PASS",
@@ -119,7 +122,7 @@ beforeAll(async () => {
       receivingDate: "2026-03-02",
       supplier: "Beta",
       product: "Belt",
-      collection: "",
+      category: "OTHER",
       totalReceived: 4,
       summary: { passQuantity: 4, reworkQuantity: 0, rejectQuantity: 0 },
     }),
@@ -231,9 +234,9 @@ describe("admin dashboard", () => {
     const byProduct = await dashboard.getDashboard(asActor(admin), { product: "Bag" });
     expect(byProduct.kpis.totalRecords).toBe(2);
 
-    const byCollection = await dashboard.getDashboard(asActor(admin), { collection: "Classic" });
-    expect(byCollection.kpis.totalRecords).toBe(2);
-    expect(byCollection.recentRecords.every((record) => record.collection === "Classic")).toBe(true);
+    const byCategory = await dashboard.getDashboard(asActor(admin), { category: "BAG" });
+    expect(byCategory.kpis.totalRecords).toBe(2);
+    expect(byCategory.recentRecords.every((record) => record.category === "BAG")).toBe(true);
 
     const noMatch = await dashboard.getDashboard(asActor(admin), { supplier: "Nobody" });
     expect(noMatch.kpis.totalRecords).toBe(0);

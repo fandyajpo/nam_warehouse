@@ -17,6 +17,7 @@ import {
   PanelLeftOpen,
   Settings,
   ShieldCheck,
+  Tags,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -50,24 +51,51 @@ interface NavItem {
   superAdminOnly?: boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", shortLabel: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
   {
-    label: "Receiving / QC Records",
-    shortLabel: "Records",
-    href: "/receiving",
-    icon: ClipboardList,
+    label: "Operations",
+    items: [
+      { label: "Dashboard", shortLabel: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+      {
+        label: "Receiving / QC Records",
+        shortLabel: "Records",
+        href: "/receiving",
+        icon: ClipboardList,
+      },
+      { label: "New QC Record", shortLabel: "New record", href: "/receiving/new", icon: FilePlus2 },
+    ],
   },
-  { label: "New QC Record", shortLabel: "New record", href: "/receiving/new", icon: FilePlus2 },
   {
-    label: "Reports",
-    shortLabel: "Reports",
-    href: "/reports",
-    icon: FileBarChart,
-    adminOnly: true,
+    label: "Analysis",
+    items: [
+      {
+        label: "Reports",
+        shortLabel: "Reports",
+        href: "/reports",
+        icon: FileBarChart,
+        adminOnly: true,
+      },
+    ],
   },
-  { label: "Users", shortLabel: "Users", href: "/users", icon: Users, superAdminOnly: true },
-  { label: "Settings", shortLabel: "Settings", href: "/settings", icon: Settings, superAdminOnly: true },
+  {
+    label: "Administration",
+    items: [
+      {
+        label: "Product Options",
+        shortLabel: "Options",
+        href: "/options",
+        icon: Tags,
+        adminOnly: true,
+      },
+      { label: "Users", shortLabel: "Users", href: "/users", icon: Users, superAdminOnly: true },
+      { label: "Settings", shortLabel: "Settings", href: "/settings", icon: Settings, superAdminOnly: true },
+    ],
+  },
 ];
 
 const SEGMENT_LABELS: Record<string, string> = {
@@ -79,15 +107,19 @@ const SEGMENT_LABELS: Record<string, string> = {
   reports: "Reports",
   print: "Print",
   users: "Users",
+  options: "Product Options",
   settings: "Settings",
 };
 
-function visibleNav(actor: Actor): NavItem[] {
-  return NAV_ITEMS.filter((item) => {
-    if (item.superAdminOnly) return actor.role === "SUPER_ADMIN";
-    if (item.adminOnly) return actor.role === "ADMIN" || actor.role === "SUPER_ADMIN";
-    return true;
-  });
+function visibleNav(actor: Actor): NavGroup[] {
+  return NAV_GROUPS.map((group) => ({
+    label: group.label,
+    items: group.items.filter((item) => {
+      if (item.superAdminOnly) return actor.role === "SUPER_ADMIN";
+      if (item.adminOnly) return actor.role === "ADMIN" || actor.role === "SUPER_ADMIN";
+      return true;
+    }),
+  })).filter((group) => group.items.length > 0);
 }
 
 function isNavActive(pathname: string, href: string): boolean {
@@ -132,32 +164,43 @@ function NavLinks({
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
-  const items = visibleNav(actor);
+  const groups = visibleNav(actor);
   return (
-    <nav className="scrollbar-none flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3" aria-label="Main navigation">
-      {items.map((item) => {
-        const active = isNavActive(pathname, item.href);
-        const Icon = item.icon;
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            {...(onNavigate ? { onClick: onNavigate } : {})}
-            aria-current={active ? "page" : undefined}
-            title={collapsed ? item.label : undefined}
-            className={cn(
-              "group relative flex h-9 items-center gap-2.5 rounded-[4px] px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
-              active
-                ? "bg-accent text-white shadow-hard-sm"
-                : "text-ink-soft hover:bg-white hover:text-accent-strong",
-              collapsed && "justify-center px-0",
-            )}
-          >
-            <Icon className={cn("size-4 shrink-0", active ? "text-white" : "text-accent/70 group-hover:text-accent")} />
-            {!collapsed ? <span className="truncate">{item.label}</span> : null}
-          </Link>
-        );
-      })}
+    <nav className="scrollbar-none flex flex-1 flex-col gap-4 overflow-y-auto px-2 py-3" aria-label="Main navigation">
+      {groups.map((group, groupIndex) => (
+        <div key={group.label} className="flex flex-col gap-0.5">
+          {collapsed ? (
+            groupIndex > 0 ? <div className="mx-auto mb-2 h-px w-6 bg-line" aria-hidden /> : null
+          ) : (
+            <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
+              {group.label}
+            </p>
+          )}
+          {group.items.map((item) => {
+            const active = isNavActive(pathname, item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                {...(onNavigate ? { onClick: onNavigate } : {})}
+                aria-current={active ? "page" : undefined}
+                title={collapsed ? item.label : undefined}
+                className={cn(
+                  "group relative flex h-9 items-center gap-2.5 rounded-[4px] px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
+                  active
+                    ? "bg-accent text-white shadow-hard-sm"
+                    : "text-ink-soft hover:bg-white hover:text-accent-strong",
+                  collapsed && "justify-center px-0",
+                )}
+              >
+                <Icon className={cn("size-4 shrink-0", active ? "text-white" : "text-accent/70 group-hover:text-accent")} />
+                {!collapsed ? <span className="truncate">{item.label}</span> : null}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }

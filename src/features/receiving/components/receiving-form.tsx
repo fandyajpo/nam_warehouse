@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
@@ -25,6 +25,7 @@ import { useCreateReceivingRecord } from "@/features/receiving/hooks/use-create-
 import { useSubmitRecord } from "@/features/receiving/hooks/use-submit-record";
 import { useUpdateReceivingRecord } from "@/features/receiving/hooks/use-update-receiving-record";
 import { useActiveEmployees } from "@/features/users/hooks/use-active-employees";
+import { useProductOptions } from "@/features/product-options/hooks/use-product-options";
 import {
   ApiClientError,
   getApiErrorMessage,
@@ -53,7 +54,9 @@ interface FormValues {
   receivingDate: string;
   supplier: string;
   product: string;
-  collection: string;
+  category: string;
+  color: string;
+  size: string;
   totalReceived: number;
   receivedBy: string;
   qcBy: string;
@@ -71,6 +74,7 @@ interface Issue {
 }
 
 const UNASSIGNED = "__unassigned__";
+const NONE = "__none__";
 
 function emptyChecks(): Record<ParameterKey, CheckFormValue> {
   const checks = {} as Record<ParameterKey, CheckFormValue>;
@@ -95,7 +99,9 @@ function buildDefaults(
     receivingDate: record?.receivingDate ?? todayDateString(),
     supplier: record?.supplier ?? "",
     product: record?.product ?? "",
-    collection: record?.collection ?? "",
+    category: record?.category ?? "",
+    color: record?.color ?? "",
+    size: record?.size ?? "",
     totalReceived: record?.totalReceived ?? 0,
     receivedBy: record?.receivedBy ?? actor.name,
     qcBy: record ? (record.qcBy?.id ?? "") : isAdmin ? "" : actor.id,
@@ -137,7 +143,9 @@ function buildPayload(
     receivingDate: trimmed(values.receivingDate),
     supplier: trimmed(values.supplier),
     product: trimmed(values.product),
-    ...(trimmed(values.collection) ? { collection: trimmed(values.collection) } : {}),
+    ...(trimmed(values.category) ? { category: trimmed(values.category) } : {}),
+    ...(trimmed(values.color) ? { color: trimmed(values.color) } : {}),
+    ...(trimmed(values.size) ? { size: trimmed(values.size) } : {}),
     totalReceived: values.totalReceived,
     receivedBy: trimmed(values.receivedBy),
     ...(isAdmin ? { qcBy: values.qcBy ? values.qcBy : null } : {}),
@@ -187,6 +195,45 @@ export function ReceivingForm({
   } = useForm<FormValues>({ defaultValues, mode: "onBlur" });
 
   const employeesQuery = useActiveEmployees(isAdmin);
+  const productOptionsQuery = useProductOptions();
+
+  const categoryOptions = useMemo(() => {
+    const list = [...(productOptionsQuery.data?.categories ?? [])]
+      .sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name))
+      .map((option) => option.name);
+    return record?.category && !list.includes(record.category) ? [...list, record.category] : list;
+  }, [productOptionsQuery.data?.categories, record]);
+
+  const colorOptions = useMemo(() => {
+    const list = [...(productOptionsQuery.data?.colors ?? [])]
+      .sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name))
+      .map((option) => option.name);
+    return record?.color && !list.includes(record.color) ? [...list, record.color] : list;
+  }, [productOptionsQuery.data?.colors, record]);
+
+  const categoryValue = useWatch({ control, name: "category" });
+  const sizeValue = useWatch({ control, name: "size" });
+
+  const sizeOptions = useMemo(() => {
+    const data = productOptionsQuery.data;
+    if (!data) return [];
+    const selected = data.categories.find(
+      (category) => category.name.toLowerCase() === categoryValue.trim().toLowerCase(),
+    );
+    const list = selected
+      ? data.sizes
+          .filter((size) => size.categoryId === selected.id)
+          .sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name))
+          .map((size) => size.name)
+      : [];
+    const savedSize = record?.size;
+    const keepSaved =
+      savedSize &&
+      record?.category &&
+      record.category.toLowerCase() === categoryValue.trim().toLowerCase() &&
+      !list.includes(savedSize);
+    return keepSaved && savedSize ? [...list, savedSize] : list;
+  }, [productOptionsQuery.data, categoryValue, record]);
 
   const employeeOptions = useMemo(() => {
     const list = employeesQuery.data ?? [];
@@ -210,8 +257,41 @@ export function ReceivingForm({
   const rejectRaw = useWatch({ control, name: "rejectQuantity" });
   const finalDecisionValue = useWatch({ control, name: "finalDecision" });
   const checksValue = useWatch({ control, name: "checks" });
+  const colorValue = useWatch({ control, name: "color" });
   const notesValue = useWatch({ control, name: "notes" });
   const receivingDateValue = useWatch({ control, name: "receivingDate" });
+
+  // On a new record, prefill the options from the user's last saved record.
+  const prefilledRef = useRef(false);
+  useEffect(() => {
+    if (mode !== "create" || record || prefilledRef.current) return;
+    const data = productOptionsQuery.data;
+    if (!data) return;
+    prefilledRef.current = true;
+    const last = data.lastUsed;
+    if (!last) return;
+    const current = getValues();
+    const category = data.categories.find(
+      (option) => option.name.toLowerCase() === (last.category ?? "").trim().toLowerCase(),
+    );
+    if (category && !current.category) {
+      setValue("category", category.name, { shouldDirty: false });
+    }
+    const color = data.colors.find(
+      (option) => option.name.toLowerCase() === (last.color ?? "").trim().toLowerCase(),
+    );
+    if (color && !current.color) {
+      setValue("color", color.name, { shouldDirty: false });
+    }
+    if (category && last.size && !current.size) {
+      const size = data.sizes.find(
+        (option) =>
+          option.categoryId === category.id &&
+          option.name.toLowerCase() === last.size?.trim().toLowerCase(),
+      );
+      if (size) setValue("size", size.name, { shouldDirty: false });
+    }
+  }, [mode, record, productOptionsQuery.data, getValues, setValue]);
 
   const total = safeNumber(totalRaw);
   const summary = {
@@ -249,7 +329,9 @@ export function ReceivingForm({
       if (
         head === "supplier" ||
         head === "product" ||
-        head === "collection" ||
+        head === "category" ||
+        head === "color" ||
+        head === "size" ||
         head === "receivingDate" ||
         head === "totalReceived" ||
         head === "receivedBy" ||
@@ -328,7 +410,9 @@ export function ReceivingForm({
           if (
             field === "supplier" ||
             field === "product" ||
-            field === "collection" ||
+            field === "category" ||
+            field === "color" ||
+            field === "size" ||
             field === "receivingDate" ||
             field === "totalReceived" ||
             field === "receivedBy" ||
@@ -464,8 +548,96 @@ export function ReceivingForm({
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="collection">Collection</Label>
-              <Input id="collection" placeholder="Optional" {...register("collection")} />
+              <Label htmlFor="category">Category</Label>
+              <Select
+                value={categoryValue}
+                onValueChange={(value) => {
+                  const nextCategory = value === NONE ? "" : value;
+                  setValue("category", nextCategory, { shouldDirty: true });
+                  const data = productOptionsQuery.data;
+                  const selected = data?.categories.find(
+                    (category) => category.name.toLowerCase() === nextCategory.trim().toLowerCase(),
+                  );
+                  const nextSizes = selected
+                    ? (data?.sizes ?? [])
+                        .filter((size) => size.categoryId === selected.id)
+                        .map((size) => size.name)
+                    : [];
+                  if (sizeValue && !nextSizes.includes(sizeValue)) {
+                    setValue("size", "", { shouldDirty: true });
+                  }
+                  clearFeedback();
+                }}
+              >
+                <SelectTrigger id="category" aria-invalid={Boolean(errors.category)}>
+                  <SelectValue placeholder={productOptionsQuery.isPending ? "Loading…" : "Optional"} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>None</SelectItem>
+                  {categoryOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errors.category ? (
+                <p className="text-xs font-medium text-reject">{errors.category.message}</p>
+              ) : null}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="color">Color</Label>
+              <Select
+                value={colorValue}
+                onValueChange={(value) => {
+                  setValue("color", value === NONE ? "" : value, { shouldDirty: true });
+                  clearFeedback();
+                }}
+              >
+                <SelectTrigger id="color" aria-invalid={Boolean(errors.color)}>
+                  <SelectValue placeholder={productOptionsQuery.isPending ? "Loading…" : "Optional"} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>None</SelectItem>
+                  {colorOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errors.color ? (
+                <p className="text-xs font-medium text-reject">{errors.color.message}</p>
+              ) : null}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="size">Size</Label>
+              <Select
+                value={sizeValue}
+                disabled={!categoryValue}
+                onValueChange={(value) => {
+                  setValue("size", value === NONE ? "" : value, { shouldDirty: true });
+                  clearFeedback();
+                }}
+              >
+                <SelectTrigger id="size" aria-invalid={Boolean(errors.size)}>
+                  <SelectValue placeholder={categoryValue ? "Optional" : "Pick a category first"} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>None</SelectItem>
+                  {sizeOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errors.size ? (
+                <p className="text-xs font-medium text-reject">{errors.size.message}</p>
+              ) : null}
+              {categoryValue && sizeOptions.length === 0 ? (
+                <p className="text-[11px] text-muted">No sizes for this category yet.</p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="createdByDisplay">Created by</Label>
