@@ -9,6 +9,9 @@ import { fieldPlaceholderHintClassName, inputBaseClassName } from "./input";
 
 const SelectOpenContext = React.createContext(false);
 
+// Keep menus clear of the sticky top bar (56px) and the screen edges.
+const DEFAULT_COLLISION_PADDING = { top: 68, bottom: 8, left: 8, right: 8 };
+
 function Select({
   open,
   defaultOpen,
@@ -81,7 +84,8 @@ function SelectContent({
   className,
   children,
   position = "popper",
-  avoidCollisions = false,
+  avoidCollisions = true,
+  collisionPadding = DEFAULT_COLLISION_PADDING,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const open = React.useContext(SelectOpenContext);
@@ -96,7 +100,13 @@ function SelectContent({
   if (!open && !keepMounted) {
     // Radix mounts only the items in a hidden fragment while closed, so the trigger shows the selected label.
     return (
-      <SelectPrimitive.Content {...props} position={position} avoidCollisions={avoidCollisions} sideOffset={5}>
+      <SelectPrimitive.Content
+        {...props}
+        position={position}
+        avoidCollisions={avoidCollisions}
+        collisionPadding={collisionPadding}
+        sideOffset={5}
+      >
         {children}
       </SelectPrimitive.Content>
     );
@@ -108,6 +118,7 @@ function SelectContent({
         asChild
         position={position}
         avoidCollisions={avoidCollisions}
+        collisionPadding={collisionPadding}
         sideOffset={5}
         {...props}
       >
