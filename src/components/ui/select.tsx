@@ -10,7 +10,7 @@ import { fieldPlaceholderHintClassName, inputBaseClassName } from "./input";
 const SelectOpenContext = React.createContext(false);
 
 // Keep menus clear of the sticky top bar (56px) and the screen edges.
-const DEFAULT_COLLISION_PADDING = { top: 68, bottom: 8, left: 8, right: 8 };
+const DEFAULT_COLLISION_PADDING = { top: 68, bottom: 10, left: 10, right: 10 };
 
 function Select({
   open,
