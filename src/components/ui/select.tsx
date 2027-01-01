@@ -81,6 +81,7 @@ function SelectContent({
   className,
   children,
   position = "popper",
+  avoidCollisions = false,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const open = React.useContext(SelectOpenContext);
@@ -95,14 +96,21 @@ function SelectContent({
   if (!open && !keepMounted) {
     // Radix mounts only the items in a hidden fragment while closed, so the trigger shows the selected label.
     return (
-      <SelectPrimitive.Content {...props} position={position} sideOffset={5}>
+      <SelectPrimitive.Content {...props} position={position} avoidCollisions={avoidCollisions} sideOffset={5}>
         {children}
       </SelectPrimitive.Content>
     );
   }
   return (
     <SelectPrimitive.Portal forceMount>
-      <SelectPrimitive.Content forceMount asChild position={position} sideOffset={5} {...props}>
+      <SelectPrimitive.Content
+        forceMount
+        asChild
+        position={position}
+        avoidCollisions={avoidCollisions}
+        sideOffset={5}
+        {...props}
+      >
         <motion.div
           initial={{ opacity: 0, y: -4, scale: 0.98 }}
           animate={open ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0, y: -4, scale: 0.98 }}
