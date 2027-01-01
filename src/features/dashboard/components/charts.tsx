@@ -5,12 +5,9 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   Legend,
   Line,
   LineChart,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -133,29 +130,23 @@ export function DistributionChart({ distribution }: { distribution: Distribution
     { name: "REWORK", value: distribution.rework, color: CHART_COLORS.rework },
     { name: "REJECT", value: distribution.reject, color: CHART_COLORS.reject },
   ];
-  const chartData = items.filter((item) => item.value > 0);
   return (
-    <div className="flex flex-col items-center gap-3 sm:flex-row xl:flex-col">
-      <div className="h-[190px] w-[190px] shrink-0">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={chartData}
-              dataKey="value"
-              nameKey="name"
-              innerRadius={52}
-              outerRadius={82}
-              paddingAngle={2}
-              stroke="#ffffff"
-              strokeWidth={2}
-            >
-              {chartData.map((entry) => (
-                <Cell key={entry.name} fill={entry.color} />
-              ))}
-            </Pie>
-            <Tooltip contentStyle={tooltipStyle} formatter={(value, name) => [formatNumber(Number(value ?? 0)), String(name)]} />
-          </PieChart>
-        </ResponsiveContainer>
+    <div className="flex w-full flex-col justify-center gap-4">
+      <div
+        className="flex h-4 w-full overflow-hidden rounded-full border border-line bg-paper-2"
+        role="img"
+        aria-label={`PASS ${distribution.pass}, REWORK ${distribution.rework}, REJECT ${distribution.reject}`}
+      >
+        {items.map((item) =>
+          item.value > 0 ? (
+            <div
+              key={item.name}
+              title={`${item.name}: ${formatNumber(item.value)}`}
+              style={{ width: `${(item.value / total) * 100}%`, backgroundColor: item.color }}
+              className="h-full"
+            />
+          ) : null,
+        )}
       </div>
       <ul className="w-full min-w-0 space-y-2">
         {items.map((item) => (

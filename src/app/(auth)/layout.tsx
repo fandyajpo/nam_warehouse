@@ -33,7 +33,7 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
         </div>
         <p className="relative text-xs text-paper/50">Internal company workflow. Authorized accounts only.</p>
       </aside>
-      <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-8">
+      <main className="paper-grain flex flex-1 items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-[400px]">{children}</div>
       </main>
     </div>

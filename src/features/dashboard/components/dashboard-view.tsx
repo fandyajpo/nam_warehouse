@@ -375,6 +375,13 @@ export function DashboardView({ actor }: { actor: Actor }) {
           </Card>
         </div>
       ) : kpis ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-semibold leading-tight text-ink">At a glance</h2>
+              <p className="text-[13px] text-muted">Key numbers for the current filters.</p>
+            </div>
+          </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <KpiCard
             label={isAdmin ? "Total receiving records" : "My QC records"}
@@ -395,6 +402,7 @@ export function DashboardView({ actor }: { actor: Actor }) {
             hint={`${formatNumber(kpis.submittedRecords)} of ${formatNumber(kpis.totalRecords)} submitted`}
           />
         </div>
+        </section>
       ) : null}
 
       {data ? (

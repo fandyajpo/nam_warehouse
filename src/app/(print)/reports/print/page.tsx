@@ -56,9 +56,14 @@ export default async function ReportPrintPage({
         <article className="print-sheet mx-auto my-6 max-w-[1100px] border border-ink bg-white p-8 shadow-hard">
           <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-ink pb-4">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-stone-500">
-                QCMS · Quality Control Management System
-              </p>
+              <div className="mb-2 flex items-center gap-2">
+                <span className="flex size-7 items-center justify-center rounded-[4px] bg-ink text-xs font-black text-white">
+                  Q
+                </span>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-stone-500">
+                  QCMS · Quality Control Management System
+                </p>
+              </div>
               <h1 className="mt-1 font-serif text-3xl font-semibold leading-tight text-ink">{report.title}</h1>
               <p className="mt-1 text-xs text-stone-600">
                 Generated {formatDateTime(report.generatedAt)} by {report.generatedBy}
@@ -177,7 +182,7 @@ export default async function ReportPrintPage({
           ) : null}
 
           <footer className="mt-8 border-t border-stone-300 pt-3 text-[10px] text-stone-500">
-            QCMS report · Generated from live records · {formatDateTime(report.generatedAt)}
+            QCMS report · Generated from live records on {formatDateTime(report.generatedAt)} · Printed by {actor.name}
           </footer>
         </article>
       )}

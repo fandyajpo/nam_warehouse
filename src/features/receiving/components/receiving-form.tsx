@@ -396,7 +396,9 @@ export function ReceivingForm({
         }
       }
 
-      toast.success(mode === "create" ? `Draft ${saved.receivingNumber} created.` : "Draft saved.");
+      toast.success(mode === "create" ? `Draft ${saved.receivingNumber} created.` : "Draft saved.", {
+        action: { label: "View record", onClick: () => router.push(`/receiving/${saved.id}`) },
+      });
       router.push(`/receiving/${saved.id}`);
       router.refresh();
     } catch (error) {
@@ -479,7 +481,10 @@ export function ReceivingForm({
       {/* SECTION A */}
       <Card>
         <CardHeader>
-          <CardTitle>Section A — Receiving information</CardTitle>
+          <CardTitle>
+            <span className="mr-2 inline-flex size-5 items-center justify-center rounded-[4px] bg-accent text-[11px] font-bold text-white">1</span>
+            Receiving information
+          </CardTitle>
           <CardDescription>Record details and the people involved.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -724,7 +729,10 @@ export function ReceivingForm({
       {/* SECTION B */}
       <Card>
         <CardHeader>
-          <CardTitle>Section B — QC quantity summary</CardTitle>
+          <CardTitle>
+            <span className="mr-2 inline-flex size-5 items-center justify-center rounded-[4px] bg-accent text-[11px] font-bold text-white">2</span>
+            QC quantity summary
+          </CardTitle>
           <CardDescription>
             PASS + REWORK / TREATMENT + REJECT must equal the Total Received quantity before submission.
           </CardDescription>
@@ -810,7 +818,10 @@ export function ReceivingForm({
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <div>
-            <CardTitle>Section C — Main findings</CardTitle>
+            <CardTitle>
+              <span className="mr-2 inline-flex size-5 items-center justify-center rounded-[4px] bg-accent text-[11px] font-bold text-white">3</span>
+              Main findings
+            </CardTitle>
             <CardDescription>
               Mark each inspection parameter OK or ISSUE. ISSUE needs a short note that describes the defect.
             </CardDescription>
@@ -900,7 +911,10 @@ export function ReceivingForm({
       {/* SECTION D */}
       <Card>
         <CardHeader>
-          <CardTitle>Section D — Final QC decision</CardTitle>
+          <CardTitle>
+            <span className="mr-2 inline-flex size-5 items-center justify-center rounded-[4px] bg-accent text-[11px] font-bold text-white">4</span>
+            Final QC decision
+          </CardTitle>
           <CardDescription>
             Choose one final decision for the whole record. On submit, QCMS checks that it matches the quantity totals.
           </CardDescription>
@@ -911,14 +925,23 @@ export function ReceivingForm({
               const meta = FINAL_DECISION_META[decision];
               const allowed = allowedDecisions[decision];
               const selected = finalDecisionValue === decision;
+              const toneClass =
+                meta.tone === "pass"
+                  ? "border-pass/40 bg-pass-soft/70"
+                  : meta.tone === "partial"
+                    ? "border-gold/60 bg-[#fbf3cf]/70"
+                    : meta.tone === "hold"
+                      ? "border-rework/40 bg-rework-soft/70"
+                      : "border-reject/40 bg-reject-soft/70";
               return (
                 <label
                   key={decision}
                   className={cn(
-                    "flex cursor-pointer items-start gap-3 rounded-[5px] border p-3 transition-colors focus-within:ring-2 focus-within:ring-ink/25",
+                    "flex cursor-pointer items-start gap-3 rounded-[8px] border-2 p-4 transition-[border-color,box-shadow,transform] duration-150 focus-within:ring-2 focus-within:ring-ink/25 active:scale-[0.99]",
+                    toneClass,
                     selected
-                      ? "border-ink bg-paper shadow-hard-sm"
-                      : "border-line bg-white hover:border-line-strong",
+                      ? "border-ink shadow-hard ring-2 ring-ink/10"
+                      : "hover:border-ink/40 hover:shadow-hard-sm",
                   )}
                 >
                   <input
@@ -934,9 +957,9 @@ export function ReceivingForm({
                   />
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-2">
-                      <DecisionBadge decision={decision} />
+                      <DecisionBadge decision={decision} className="px-2.5 py-1 text-xs" />
                     </span>
-                    <span className="mt-1.5 block text-xs leading-relaxed text-ink-soft">{meta.description}</span>
+                    <span className="mt-2 block text-[13px] leading-relaxed text-ink-soft">{meta.description}</span>
                     <span
                       className={cn(
                         "mt-1.5 block text-[11px] font-semibold",
@@ -976,6 +999,35 @@ export function ReceivingForm({
           ) : null}
         </CardContent>
       </Card>
+
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-card border border-line bg-white p-3 text-xs shadow-hard-sm sm:hidden">
+        <div className="col-span-2 flex items-center justify-between gap-2 border-b border-line pb-2">
+          <span className="text-[10px] font-bold uppercase tracking-[0.09em] text-muted">Summary</span>
+          {finalDecisionValue ? (
+            <DecisionBadge decision={finalDecisionValue} />
+          ) : (
+            <span className="text-[11px] text-muted">No decision yet</span>
+          )}
+        </div>
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.09em] text-muted">Category</p>
+          <p className="mt-0.5 font-medium text-ink">{categoryValue || "—"}</p>
+        </div>
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.09em] text-muted">Color / Size</p>
+          <p className="mt-0.5 font-medium text-ink">
+            {[colorValue, sizeValue].filter(Boolean).join(" · ") || "—"}
+          </p>
+        </div>
+        <div className="col-span-2 border-t border-line pt-2">
+          <p className="text-[10px] font-bold uppercase tracking-[0.09em] text-muted">Result</p>
+          <p className="tabular mt-0.5 font-medium">
+            <span className="text-pass">{formatNumber(summary.passQuantity)} pass</span> ·{" "}
+            <span className="text-rework">{formatNumber(summary.reworkQuantity)} rework</span> ·{" "}
+            <span className="text-reject">{formatNumber(summary.rejectQuantity)} reject</span>
+          </p>
+        </div>
+      </div>
 
       <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-card border border-ink bg-white/95 px-4 py-3 shadow-hard backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs leading-relaxed text-muted">

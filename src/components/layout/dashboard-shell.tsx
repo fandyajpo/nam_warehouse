@@ -482,7 +482,7 @@ export function DashboardShell({ actor, children }: { actor: Actor; children: Re
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="mx-auto w-full max-w-[1460px] flex-1 px-4 py-7 sm:px-8 lg:px-12 lg:py-10"
+          className="paper-grain mx-auto w-full max-w-[1460px] flex-1 px-4 py-7 sm:px-8 lg:px-12 lg:py-10"
           id="main-content"
         >
           {children}
